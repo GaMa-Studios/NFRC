@@ -145,6 +145,7 @@ def main() -> int:
 
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
     ready = False
+    runtime_test_deadline: float | None = None
     saw_eula_error = False
     saw_coremod_probe = False
     saw_coremod_duplicate = False
@@ -155,6 +156,10 @@ def main() -> int:
 
     try:
         while time.monotonic() < deadline:
+            if ready and saw_damage_runtime_test:
+                break
+            if runtime_test_deadline is not None and time.monotonic() >= runtime_test_deadline:
+                break
             if process.poll() is not None and lines.empty():
                 break
             try:
@@ -182,9 +187,9 @@ def main() -> int:
             if "you need to agree to the eula" in lowered:
                 saw_eula_error = True
                 break
-            if "done (" in lowered and "for help" in lowered:
+            if "done (" in lowered and "for help" in lowered and not ready:
                 ready = True
-                break
+                runtime_test_deadline = time.monotonic() + 30
 
         if not ready:
             if saw_eula_error:
