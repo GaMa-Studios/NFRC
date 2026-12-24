@@ -45,8 +45,15 @@ public final class GeometryBenchmark {
             double[] nativeSamples = new double[SAMPLES];
             long checksum = 0;
             for (int sample = 0; sample < SAMPLES; sample++) {
-                Measurement javaMeasurement = run(boxes, query, javaOutput, iterations, false);
-                Measurement nativeMeasurement = run(boxes, query, nativeOutput, iterations, true);
+                Measurement javaMeasurement;
+                Measurement nativeMeasurement;
+                if ((sample & 1) == 0) {
+                    javaMeasurement = run(boxes, query, javaOutput, iterations, false);
+                    nativeMeasurement = run(boxes, query, nativeOutput, iterations, true);
+                } else {
+                    nativeMeasurement = run(boxes, query, nativeOutput, iterations, true);
+                    javaMeasurement = run(boxes, query, javaOutput, iterations, false);
+                }
                 if (javaMeasurement.checksum != nativeMeasurement.checksum) {
                     throw new AssertionError("Benchmark checksum mismatch at batch size " + batchSize);
                 }
@@ -81,9 +88,10 @@ public final class GeometryBenchmark {
         double[] boxes = new double[count * 6];
         for (int i = 0; i < count; i++) {
             int offset = i * 6;
-            double x = random.nextDouble() * 128.0 - 64.0;
-            double y = random.nextDouble() * 128.0 - 64.0;
-            double z = random.nextDouble() * 128.0 - 64.0;
+            double range = i % 3 == 0 ? 16.0 : 64.0;
+            double x = random.nextDouble() * range * 2.0 - range;
+            double y = random.nextDouble() * range * 2.0 - range;
+            double z = random.nextDouble() * range * 2.0 - range;
             boxes[offset] = x;
             boxes[offset + 1] = y;
             boxes[offset + 2] = z;
