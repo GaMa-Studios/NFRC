@@ -32,6 +32,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Build NeoForge mod
         run: gradle build --no-daemon
+      - name: Test DamageContainer bytecode matcher
+        run: gradle damageContainerFixTest --no-daemon
       - name: Test Rust workspace
         run: cargo test --workspace
       - name: Build native library
