@@ -133,6 +133,7 @@ def main() -> int:
     saw_eula_error = False
     saw_coremod_probe = False
     saw_coremod_duplicate = False
+    saw_living_entity_transform = False
 
     try:
         while time.monotonic() < deadline:
@@ -150,6 +151,8 @@ def main() -> int:
                 saw_coremod_probe = True
             if "[NFRC-TRANSFORM-SERVICE-DUPLICATE]" in line:
                 saw_coremod_duplicate = True
+            if "[NFRC-LIVING-ENTITY-TRANSFORM-PROBE]" in line:
+                saw_living_entity_transform = True
 
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
@@ -175,8 +178,11 @@ def main() -> int:
         if saw_coremod_duplicate:
             print("NFRC ITransformationService provider was initialized more than once.", file=sys.stderr)
             return 1
+        if not saw_living_entity_transform:
+            print("NFRC LivingEntity transformer was not invoked before server readiness.", file=sys.stderr)
+            return 1
 
-        print("Dedicated server reached the ready state; ITransformationService discovery passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; ITransformationService and LivingEntity transformer probes passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         try:
