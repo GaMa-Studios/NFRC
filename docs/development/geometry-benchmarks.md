@@ -36,6 +36,6 @@ This benchmark only measures the AABB batch primitive. It does not establish per
 
 ## Initial CI observation
 
-A five-sample run on Java 21 compared the two implementations on GitHub-hosted Windows Server 2025 and Linux runners. Java was faster at all tested batch sizes (1 through 32,768). At 32,768 boxes, the full native call was about 1.09x slower on Linux and 1.45x slower on Windows; the gap widened considerably for smaller batches.
+A five-sample run on Java 21 compared the two implementations on GitHub-hosted Windows Server 2025 and Linux runners. Java was faster at all tested batch sizes (1 through 32,768). At 32,768 boxes, the full native call was about 1.12x slower on Linux and 1.49x slower on Windows; the gap widened considerably for smaller batches.
 
-These figures are a directional observation from shared CI hardware, not portable performance guarantees. They justify keeping the Rust path experimental and Java as the default. The benchmark is retained so later algorithmic changes can be evaluated against the same end-to-end contract.
+The native implementation uses bounded per-thread transfer buffers to reduce repeated allocations; this narrowed some earlier differences but did not make it faster overall. These figures are a directional observation from shared CI hardware, not portable performance guarantees. They justify keeping the Rust path experimental and Java as the default. The benchmark is retained so later algorithmic changes can be evaluated against the same end-to-end contract.
