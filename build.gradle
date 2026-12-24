@@ -134,3 +134,17 @@ tasks.register('damageContainerFixTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'gama.studios.nfrc.coremod.DamageContainerLeakFixTest'
 }
+
+tasks.register('geometryBenchmark', JavaExec) {
+    group = 'verification'
+    description = 'Measures Java reference geometry against end-to-end Rust JNI geometry batches.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.GeometryBenchmark'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
