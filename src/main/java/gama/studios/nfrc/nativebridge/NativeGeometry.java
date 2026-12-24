@@ -10,7 +10,8 @@ public final class NativeGeometry {
     private NativeGeometry() {}
 
     /**
-     * Tests packed AABBs against one query AABB.
+     * Tests packed AABBs against one query AABB using the Java implementation.
+     * The JNI implementation remains experimental until it demonstrates a repeatable end-to-end win.
      * Each box is [minX,minY,minZ,maxX,maxY,maxZ].
      *
      * @return number of intersections; output[0..boxCount) receives the per-box result.
