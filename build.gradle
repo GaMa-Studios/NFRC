@@ -59,6 +59,11 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+// Smoke-test entry points are launched by dedicated JavaExec tasks below.
+tasks.withType(Test).configureEach {
+    failOnNoDiscoveredTests = false
+}
+
 def nativeLibraryFile = layout.projectDirectory.file(
         "target/release/${System.mapLibraryName('nfrc_native')}"
 )
