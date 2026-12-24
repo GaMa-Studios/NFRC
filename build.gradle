@@ -69,6 +69,8 @@ def nativeLibraryFile = layout.projectDirectory.file(
 )
 
 dependencies {
+    // FML's Java CoreMod SPI; NeoForge supplies this at runtime.
+    compileOnly 'net.neoforged.fancymodloader:loader:4.0.45'
     testImplementation 'org.slf4j:slf4j-api:2.0.16'
 }
 
