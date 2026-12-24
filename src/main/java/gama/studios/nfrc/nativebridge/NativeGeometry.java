@@ -17,7 +17,6 @@ public final class NativeGeometry {
      */
     public static int countAabbIntersections(double[] boxes, double[] query, boolean[] output) {
         validateArrayShapes(boxes, query, output);
-        if (NativeBridge.isAvailable()) return nativeAabbIntersections(boxes, query, output);
         validateCoordinates(boxes, query);
         return javaKernel(boxes, query, output);
     }
@@ -30,7 +29,7 @@ public final class NativeGeometry {
     }
 
     /** End-to-end native path, including JNI array transfer and native-side allocations. */
-    static int countAabbIntersectionsNativeBenchmark(double[] boxes, double[] query, boolean[] output) {
+    static int countAabbIntersectionsNativeExperimental(double[] boxes, double[] query, boolean[] output) {
         validateArrayShapes(boxes, query, output);
         if (!NativeBridge.isAvailable()) throw new IllegalStateException("Native bridge is unavailable");
         return nativeAabbIntersections(boxes, query, output);
