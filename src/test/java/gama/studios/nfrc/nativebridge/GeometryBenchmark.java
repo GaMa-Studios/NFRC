@@ -31,7 +31,7 @@ public final class GeometryBenchmark {
             boolean[] nativeOutput = new boolean[batchSize];
 
             int javaCount = NativeGeometry.countAabbIntersectionsJavaReference(boxes, query, javaOutput);
-            int nativeCount = NativeGeometry.countAabbIntersectionsNativeBenchmark(boxes, query, nativeOutput);
+            int nativeCount = NativeGeometry.countAabbIntersectionsNativeExperimental(boxes, query, nativeOutput);
             if (javaCount != nativeCount || !Arrays.equals(javaOutput, nativeOutput)) {
                 throw new AssertionError("Differential mismatch before benchmark at batch size " + batchSize);
             }
@@ -75,7 +75,7 @@ public final class GeometryBenchmark {
         long start = System.nanoTime();
         for (int i = 0; i < iterations; i++) {
             int count = nativePath
-                    ? NativeGeometry.countAabbIntersectionsNativeBenchmark(boxes, query, output)
+                    ? NativeGeometry.countAabbIntersectionsNativeExperimental(boxes, query, output)
                     : NativeGeometry.countAabbIntersectionsJavaReference(boxes, query, output);
             checksum += count;
         }
