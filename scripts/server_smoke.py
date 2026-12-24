@@ -34,16 +34,15 @@ def main() -> int:
         )
 
     command = (
-        "gradle.bat runServer --no-daemon --console=plain"
+        ["cmd", "/c", "gradle.bat", "runServer", "--no-daemon", "--console=plain"]
         if os.name == "nt"
-        else "gradle runServer --no-daemon --console=plain"
+        else ["gradle", "runServer", "--no-daemon", "--console=plain"]
     )
-    print(f"Starting disposable NeoForge server: {command}", flush=True)
+    print(f"Starting disposable NeoForge server: {' '.join(command)}", flush=True)
 
     process = subprocess.Popen(
         command,
         cwd=ROOT,
-        shell=(os.name == "nt"),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
