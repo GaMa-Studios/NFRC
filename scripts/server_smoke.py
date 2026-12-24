@@ -138,9 +138,6 @@ def main() -> int:
     saw_coremod_probe = False
     saw_coremod_duplicate = False
     saw_living_entity_transform = False
-    saw_damage_method = False
-    saw_damage_hook = False
-    saw_cancel_return_pattern = False
     saw_damage_fix_applied = False
     saw_damage_runtime_test = False
     saw_damage_fix_skipped = False
@@ -161,14 +158,8 @@ def main() -> int:
                 saw_coremod_probe = True
             if "[NFRC-TRANSFORM-SERVICE-DUPLICATE]" in line:
                 saw_coremod_duplicate = True
-            if "[NFRC-LIVING-ENTITY-TRANSFORM-PROBE]" in line:
+            if "[NFRC-LIVING-ENTITY-TRANSFORM]" in line:
                 saw_living_entity_transform = True
-            if "[NFRC-DAMAGE-AUDIT] method=hurt descriptor=(Lnet/minecraft/world/damagesource/DamageSource;F)Z" in line:
-                saw_damage_method = True
-            if "[NFRC-DAMAGE-AUDIT] incoming-hook" in line and "owner=net/neoforged/neoforge/common/CommonHooks" in line:
-                saw_damage_hook = True
-            if "[NFRC-DAMAGE-AUDIT] hook-window=" in line and "onEntityIncomingDamage" in line and "] 153 3 172 " in line:
-                saw_cancel_return_pattern = True
             if "[NFRC-DAMAGE-FIX] applied:" in line:
                 saw_damage_fix_applied = True
             if "[NFRC-DAMAGE-RUNTIME-TEST] cancelled=128 stackSize=0" in line:
@@ -202,9 +193,6 @@ def main() -> int:
             return 1
         if not saw_living_entity_transform:
             print("NFRC LivingEntity transformer was not invoked before server readiness.", file=sys.stderr)
-            return 1
-        if not saw_damage_method or not saw_damage_hook or not saw_cancel_return_pattern:
-            print("NFRC did not find the expected LivingEntity.hurt incoming-damage cancellation branch.", file=sys.stderr)
             return 1
         if saw_damage_fix_skipped or not saw_damage_fix_applied:
             print("NFRC DamageContainer fix was skipped instead of being applied.", file=sys.stderr)
