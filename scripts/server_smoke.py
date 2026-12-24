@@ -131,6 +131,8 @@ def main() -> int:
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
     ready = False
     saw_eula_error = False
+    saw_coremod_probe = False
+    saw_coremod_duplicate = False
 
     try:
         while time.monotonic() < deadline:
@@ -144,6 +146,11 @@ def main() -> int:
                 break
 
             print(line, end="", flush=True)
+            if "[NFRC-COREMOD-PROBE]" in line:
+                saw_coremod_probe = True
+            if "[NFRC-COREMOD-PROBE-DUPLICATE]" in line:
+                saw_coremod_duplicate = True
+
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
                 saw_eula_error = True
@@ -162,7 +169,14 @@ def main() -> int:
                 )
             return 1
 
-        print("Dedicated server reached the ready state; stopping it via RCON.", flush=True)
+        if not saw_coremod_probe:
+            print("NFRC ICoreMod provider was not discovered before server readiness.", file=sys.stderr)
+            return 1
+        if saw_coremod_duplicate:
+            print("NFRC ICoreMod provider was queried more than once.", file=sys.stderr)
+            return 1
+
+        print("Dedicated server reached the ready state; ICoreMod discovery passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         try:
