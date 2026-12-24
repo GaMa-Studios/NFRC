@@ -151,6 +151,22 @@ mod tests {
     }
 
     #[test]
+    fn byte_output_matches_boolean_output() {
+        let query = unit_box();
+        let boxes = [
+            0.5, 0.5, 0.5, 1.5, 1.5, 1.5,
+            1.0, 0.0, 0.0, 2.0, 1.0, 1.0,
+            -2.0, -2.0, -2.0, -1.0, -1.0, -1.0,
+        ];
+        let mut bool_output = [false; 3];
+        let mut byte_output = [0_u8; 3];
+        let bool_count = batch_intersections(query, &boxes, &mut bool_output).unwrap();
+        let byte_count = batch_intersections_bytes(query, &boxes, &mut byte_output).unwrap();
+        assert_eq!(bool_count, byte_count);
+        assert_eq!(byte_output, bool_output.map(u8::from));
+    }
+
+    #[test]
     fn rejects_inverted_and_non_finite_boxes() {
         assert_eq!(Aabb::try_new(Vec3::new(2.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0)), Err(GeometryError::InvertedBounds));
         assert_eq!(Aabb::try_new(Vec3::new(f64::INFINITY, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0)), Err(GeometryError::NonFiniteCoordinate));
