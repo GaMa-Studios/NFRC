@@ -76,6 +76,20 @@ impl Aabb {
 /// six doubles in minX,minY,minZ,maxX,maxY,maxZ order. The caller owns the
 /// snapshot and applies any resulting game-state changes on the server thread.
 pub fn batch_intersections(query: Aabb, packed_boxes: &[f64], output: &mut [bool]) -> Result<usize, GeometryError> {
+    batch_intersections_impl(query, packed_boxes, output)
+}
+
+/// JNI-friendly variant: writes the JVM boolean representation directly and
+/// avoids an intermediate Vec<bool> plus a second conversion allocation.
+pub fn batch_intersections_bytes(query: Aabb, packed_boxes: &[f64], output: &mut [u8]) -> Result<usize, GeometryError> {
+    batch_intersections_impl(query, packed_boxes, output)
+}
+
+fn batch_intersections_impl<T: From<bool> + Copy>(
+    query: Aabb,
+    packed_boxes: &[f64],
+    output: &mut [T],
+) -> Result<usize, GeometryError> {
     if packed_boxes.len() % 6 != 0 || output.len() < packed_boxes.len() / 6 {
         return Err(GeometryError::OutputTooSmall);
     }
@@ -88,7 +102,7 @@ pub fn batch_intersections(query: Aabb, packed_boxes: &[f64], output: &mut [bool
         let max = Vec3::new(packed_boxes[offset + 3], packed_boxes[offset + 4], packed_boxes[offset + 5]);
         let candidate = Aabb::try_new(min, max)?;
         let intersects = query.intersects(candidate);
-        output[index] = intersects;
+        output[index] = T::from(intersects);
         intersections += usize::from(intersects);
     }
     Ok(intersections)
