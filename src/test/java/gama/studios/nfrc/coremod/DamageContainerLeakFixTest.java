@@ -185,6 +185,7 @@ public final class DamageContainerLeakFixTest {
         method.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
         method.instructions.add(new FieldInsnNode(Opcodes.GETFIELD, owner.name, DamageContainerLeakFix.FIELD_NAME, DamageContainerLeakFix.FIELD_DESCRIPTOR));
         method.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/util/Stack", "peek", "()Ljava/lang/Object;", false));
+        method.instructions.add(new TypeInsnNode(Opcodes.CHECKCAST, CONTAINER));
         method.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, DamageContainerLeakFix.HOOK_OWNER,
                 DamageContainerLeakFix.HOOK_NAME, DamageContainerLeakFix.HOOK_DESCRIPTOR, false));
         LabelNode continueDamage = new LabelNode();
