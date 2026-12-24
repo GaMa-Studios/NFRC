@@ -71,6 +71,7 @@ def nativeLibraryFile = layout.projectDirectory.file(
 dependencies {
     // FML's Java CoreMod SPI; NeoForge supplies this at runtime.
     compileOnly 'net.neoforged.fancymodloader:loader:4.0.45'
+    testImplementation 'net.neoforged.fancymodloader:loader:4.0.45'
     testImplementation 'org.slf4j:slf4j-api:2.0.16'
 }
 
@@ -97,4 +98,12 @@ tasks.register('compatibilitySmokeTest', JavaExec) {
     mainClass = 'gama.studios.nfrc.nativebridge.NativeBridgeSmokeTest'
     systemProperty 'nfrc.native.disable', 'true'
     systemProperty 'nfrc.test.expect-native', 'false'
+}
+
+tasks.register('damageContainerFixTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs fail-closed DamageContainer bytecode matcher regression tests.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.coremod.DamageContainerLeakFixTest'
 }
