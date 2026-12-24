@@ -23,6 +23,7 @@ public final class NFRC {
     private static final int DAMAGE_CANCEL_TEST_HITS = 128;
     private final AtomicInteger cancelledTestHits = new AtomicInteger();
     private volatile LivingEntity damageTestEntity;
+    private boolean nestedDamageTriggered;
 
     public NFRC() {
         NativeBridge.initialize(LOGGER);
@@ -38,6 +39,14 @@ public final class NFRC {
     private void cancelDamageForRuntimeTest(LivingIncomingDamageEvent event) {
         if (event.getEntity() == damageTestEntity && damageTestEntity != null) {
             cancelledTestHits.incrementAndGet();
+            if (!nestedDamageTriggered) {
+                nestedDamageTriggered = true;
+                boolean nestedDamageApplied = event.getEntity().hurt(
+                        event.getEntity().level().damageSources().generic(), 1.0F);
+                if (nestedDamageApplied) {
+                    throw new IllegalStateException("Nested incoming damage was not cancelled");
+                }
+            }
             event.setCanceled(true);
         }
     }
@@ -55,6 +64,7 @@ public final class NFRC {
 
         damageTestEntity = zombie;
         cancelledTestHits.set(0);
+        nestedDamageTriggered = false;
         try {
             for (int i = 0; i < DAMAGE_CANCEL_TEST_HITS; i++) {
                 boolean damaged = zombie.hurt(level.damageSources().generic(), 1.0F);
@@ -67,14 +77,18 @@ public final class NFRC {
             field.setAccessible(true);
             Stack<?> containers = (Stack<?>) field.get(zombie);
             int cancelled = cancelledTestHits.get();
-            if (cancelled != DAMAGE_CANCEL_TEST_HITS) {
-                throw new IllegalStateException("Expected " + DAMAGE_CANCEL_TEST_HITS + " cancelled events, observed " + cancelled);
+            int expectedCancelledEvents = DAMAGE_CANCEL_TEST_HITS + 1; // One nested hit on the first outer hit.
+            if (cancelled != expectedCancelledEvents) {
+                throw new IllegalStateException("Expected " + expectedCancelledEvents + " cancelled events, observed " + cancelled);
+            }
+            if (!nestedDamageTriggered) {
+                throw new IllegalStateException("Nested damage path was not exercised");
             }
             if (!containers.empty()) {
                 throw new IllegalStateException("DamageContainer stack leaked after cancelled damage: size=" + containers.size());
             }
 
-            LOGGER.info("[NFRC-DAMAGE-RUNTIME-TEST] cancelled={} stackSize={}", cancelled, containers.size());
+            LOGGER.info("[NFRC-DAMAGE-RUNTIME-TEST] cancelled={} stackSize={} nested={}", cancelled, containers.size(), nestedDamageTriggered);
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("Could not inspect DamageContainer stack", exception);
         } finally {
