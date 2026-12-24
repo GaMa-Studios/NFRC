@@ -46,7 +46,7 @@ public final class DamageContainerLeakFixTest {
         check(branch instanceof JumpInsnNode jump && jump.getOpcode() == Opcodes.IFEQ, "expected IFEQ after hook");
         org.objectweb.asm.tree.AbstractInsnNode load = nextOpcode(branch);
         check(load instanceof VarInsnNode var && var.getOpcode() == Opcodes.ALOAD && var.var == 0, "cleanup must start with ALOAD 0 on fallthrough");
-        check(countPops(method) == 2, "expected one inserted cancellation pop plus one pre-existing normal-exit pop");
+        check(countPops(method) == 3, "expected cancellation, exception-handler, and pre-existing normal-exit pops");
         check(method.tryCatchBlocks.size() == 1, "expected one hook exception cleanup handler");
         check(result.reason().contains("cancelled branch"), "unexpected apply reason");
     }
@@ -56,7 +56,7 @@ public final class DamageContainerLeakFixTest {
         check(DamageContainerLeakFix.apply(owner).status() == DamageContainerLeakFix.Status.APPLIED, "first apply failed");
         DamageContainerLeakFix.Result second = DamageContainerLeakFix.apply(owner);
         check(second.status() == DamageContainerLeakFix.Status.ALREADY_APPLIED, "second apply was not recognized as already applied: " + second);
-        check(countPops(hurt(owner)) == 2, "idempotent pass inserted a duplicate pop");
+        check(countPops(hurt(owner)) == 3, "idempotent pass inserted a duplicate pop");
         check(hurt(owner).tryCatchBlocks.size() == 1, "idempotent pass inserted a duplicate exception handler");
     }
 
