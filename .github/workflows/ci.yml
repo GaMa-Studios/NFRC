@@ -36,3 +36,7 @@ jobs:
         run: cargo test --workspace
       - name: Build native library
         run: cargo build --workspace --release
+      - name: Test JNI native loading
+        run: gradle nativeSmokeTest --no-daemon
+      - name: Test Java compatibility fallback
+        run: gradle compatibilitySmokeTest --no-daemon
