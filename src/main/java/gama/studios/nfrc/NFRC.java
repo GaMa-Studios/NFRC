@@ -99,8 +99,6 @@ public final class NFRC {
                 }
             }
 
-            Field field = LivingEntity.class.getDeclaredField("damageContainers");
-            field.setAccessible(true);
             Stack<?> containers = (Stack<?>) field.get(zombie);
             int cancelled = cancelledTestHits.get();
             int expectedCancelledEvents = DAMAGE_CANCEL_TEST_HITS + 1; // One nested hit on the first outer hit.
