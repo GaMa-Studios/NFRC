@@ -81,7 +81,7 @@ public final class DamageContainerLeakFixTest {
         ClassNode owner = fixture();
         MethodNode method = hurt(owner);
         JumpInsnNode branch = (JumpInsnNode) nextOpcode(findHook(method));
-        branch.setOpcode(Opcodes.IFNE);
+        method.instructions.set(branch, new JumpInsnNode(Opcodes.IFNE, branch.label));
         check(DamageContainerLeakFix.apply(owner).status() == DamageContainerLeakFix.Status.SKIPPED, "unexpected branch opcode must skip");
         check(countPops(method) == 1, "unexpected branch must not mutate bytecode");
     }
