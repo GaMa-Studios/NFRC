@@ -1,17 +1,85 @@
 package gama.studios.nfrc;
 
+import gama.studios.nfrc.nativebridge.NativeBridge;
+import java.lang.reflect.Field;
+import java.util.Stack;
+import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Zombie;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import gama.studios.nfrc.nativebridge.NativeBridge;
-import net.neoforged.fml.common.Mod;
 
 @Mod(NFRC.MOD_ID)
 public final class NFRC {
     public static final String MOD_ID = "nfrc";
     public static final Logger LOGGER = LoggerFactory.getLogger("NFRC");
 
+    private static final int DAMAGE_CANCEL_TEST_HITS = 128;
+    private final AtomicInteger cancelledTestHits = new AtomicInteger();
+    private volatile LivingEntity damageTestEntity;
+
     public NFRC() {
         NativeBridge.initialize(LOGGER);
         LOGGER.info("NFRC initialized. Native execution available: {}", NativeBridge.isAvailable());
+
+        if ("1".equals(System.getenv("NFRC_TEST_DAMAGE"))) {
+            NeoForge.EVENT_BUS.addListener(this::cancelDamageForRuntimeTest);
+            NeoForge.EVENT_BUS.addListener(this::runDamageContainerRuntimeTest);
+            LOGGER.info("NFRC DamageContainer runtime regression test is enabled.");
+        }
+    }
+
+    private void cancelDamageForRuntimeTest(LivingIncomingDamageEvent event) {
+        if (event.getEntity() == damageTestEntity && damageTestEntity != null) {
+            cancelledTestHits.incrementAndGet();
+            event.setCanceled(true);
+        }
+    }
+
+    private void runDamageContainerRuntimeTest(ServerStartedEvent event) {
+        ServerLevel level = event.getServer().overworld();
+        Zombie zombie = EntityType.ZOMBIE.create(level);
+        if (zombie == null) {
+            throw new IllegalStateException("Could not create Zombie for DamageContainer regression test");
+        }
+
+        if (!level.addFreshEntity(zombie)) {
+            throw new IllegalStateException("Could not add Zombie for DamageContainer regression test");
+        }
+
+        damageTestEntity = zombie;
+        cancelledTestHits.set(0);
+        try {
+            for (int i = 0; i < DAMAGE_CANCEL_TEST_HITS; i++) {
+                boolean damaged = zombie.hurt(level.damageSources().generic(), 1.0F);
+                if (damaged) {
+                    throw new IllegalStateException("Incoming damage was not cancelled on test hit " + i);
+                }
+            }
+
+            Field field = LivingEntity.class.getDeclaredField("damageContainers");
+            field.setAccessible(true);
+            Stack<?> containers = (Stack<?>) field.get(zombie);
+            int cancelled = cancelledTestHits.get();
+            if (cancelled != DAMAGE_CANCEL_TEST_HITS) {
+                throw new IllegalStateException("Expected " + DAMAGE_CANCEL_TEST_HITS + " cancelled events, observed " + cancelled);
+            }
+            if (!containers.empty()) {
+                throw new IllegalStateException("DamageContainer stack leaked after cancelled damage: size=" + containers.size());
+            }
+
+            LOGGER.info("[NFRC-DAMAGE-RUNTIME-TEST] cancelled={} stackSize={}", cancelled, containers.size());
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Could not inspect DamageContainer stack", exception);
+        } finally {
+            damageTestEntity = null;
+            zombie.discard();
+        }
     }
 }
