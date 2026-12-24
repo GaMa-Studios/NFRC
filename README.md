@@ -54,7 +54,7 @@ The baseline is subject to revalidation when implementation begins.
 
 ## Development status
 
-**Research and baseline audit.** The repository is being initialized. No native subsystem migration, benchmark result, or compatibility claim should be considered complete until supported by implementation and tests.
+**Initial implementation and correctness work.** The Java/Gradle bootstrap, Rust JNI ABI probe, cross-platform native smoke tests, dedicated-server lifecycle test, separate ModLauncher transformer artifact, and DamageContainer cancellation cleanup are implemented. The first Rust geometry batch API is in progress and is not yet used by live gameplay. No performance improvement or general mod-compatibility claim is made without dedicated benchmarks and broader testing.
 
 ## License
 
