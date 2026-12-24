@@ -84,7 +84,7 @@ public final class NativeBridgeSmokeTest {
 
         boolean rejected = false;
         try {
-            NativeGeometry.countAabbIntersections(new double[]{Double.NaN, 0, 0, 1, 1, 1}, query, new boolean[1]);
+            executeGeometryPath(new double[]{Double.NaN, 0, 0, 1, 1, 1}, query, new boolean[1]);
         } catch (IllegalArgumentException expectedException) {
             rejected = true;
         }
