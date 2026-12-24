@@ -6,7 +6,7 @@ Measure the complete Java-to-Rust JNI batch call against a Java reference implem
 
 ## Workloads
 
-The benchmark uses deterministic, pre-generated AABB snapshots with batch sizes 1, 8, 32, 128, 512, and 2048. Each batch is compared against the same query box. Inputs and output arrays are reused between iterations so the measured call does not include workload generation.
+The benchmark uses deterministic, pre-generated AABB snapshots with batch sizes 1, 8, 32, 128, 512, 2048, 8192, and 32768. Each batch is compared against the same query box. Inputs and output arrays are reused between iterations so the measured call does not include workload generation.
 
 For each batch size:
 - Java and native results are compared before timing.
