@@ -163,6 +163,7 @@ public final class DamageContainerLeakFixTest {
 
     private static ClassNode fixture() {
         ClassNode owner = new ClassNode();
+        owner.version = Opcodes.V17;
         owner.name = DamageContainerLeakFix.TARGET_CLASS;
         owner.fields.add(new FieldNode(Opcodes.ACC_PROTECTED, DamageContainerLeakFix.FIELD_NAME,
                 DamageContainerLeakFix.FIELD_DESCRIPTOR, null, null));
@@ -180,6 +181,7 @@ public final class DamageContainerLeakFixTest {
         method.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/util/Stack", "push",
                 "(Ljava/lang/Object;)Ljava/lang/Object;", false));
         method.instructions.add(new InsnNode(Opcodes.POP));
+        method.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
         method.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
         method.instructions.add(new FieldInsnNode(Opcodes.GETFIELD, owner.name, DamageContainerLeakFix.FIELD_NAME, DamageContainerLeakFix.FIELD_DESCRIPTOR));
         method.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/util/Stack", "peek", "()Ljava/lang/Object;", false));
