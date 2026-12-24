@@ -178,7 +178,7 @@ def main() -> int:
                 saw_living_entity_transform = True
             if "[NFRC-DAMAGE-FIX] applied:" in line:
                 saw_damage_fix_applied = True
-            if "[NFRC-DAMAGE-RUNTIME-TEST] cancelled=128 stackSize=0" in line:
+            if "[NFRC-DAMAGE-RUNTIME-TEST] cancelled=129 stackSize=0 nested=true" in line:
                 saw_damage_runtime_test = True
             if "[NFRC-DAMAGE-FIX-SKIPPED]" in line:
                 saw_damage_fix_skipped = True
