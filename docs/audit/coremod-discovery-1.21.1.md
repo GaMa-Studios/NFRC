@@ -35,13 +35,13 @@ Sources:
 
 Use a small ModLauncher ITransformationService provider registered in the NFRC mod JAR through META-INF/services/cpw.mods.modlauncher.api.ITransformationService. This service type is explicitly in TransformerDiscovererConstants.SERVICES, so it is eligible for both production mods-directory discovery and development classpath discovery. Keep the bootstrap class isolated from Minecraft/FML game classes and use only the ModLauncher/ASM API surface available to the SERVICE layer.
 
-A no-op service probe has now been added. It prints a unique marker from onLoad and initialize, and the server smoke test requires that marker before accepting server readiness. The service currently returns an empty transformer list; it does not modify bytecode. CI run [51608539835](https://github.com/GaMa-Studios/NFRC/actions/runs/51608539835) passed on Ubuntu and Windows. Both dedicated-server jobs observed the discovery and initialization markers exactly once, then reached ready state and shut down cleanly.
+A no-op service probe has now been added. It prints a unique marker from onLoad and initialize, and the server smoke test requires that marker before accepting server readiness. The service now returns a non-mutating class-level probe transformer for `net.minecraft.world.entity.LivingEntity`. The transformer logs when ModLauncher actually invokes it and returns the original ASM ClassNode unchanged. CI run [51609330694](https://github.com/GaMa-Studios/NFRC/actions/runs/51609330694) passed on Ubuntu and Windows. Both dedicated-server jobs observed service discovery, initialization, and the LivingEntity transformer invocation exactly once, then reached ready state and shut down cleanly. This proves the NFRC transformer executes against the named LivingEntity class in the 21.1.268 dev server; it does not yet prove the target `hurt` method bytecode shape.
 
 Remaining verification:
 1. Confirm the service is discovered exactly once on Linux and Windows dev-server launches.
 2. Add a production-style packaged-JAR test, because the current server smoke test launches the ModDevGradle development target.
 3. Confirm transformer registration happens before LivingEntity is defined.
-4. Inspect the exact LivingEntity method name, descriptor, and instruction sequence at the actual transformation stage for NeoForge 21.1.268.
+4. Inspect the exact LivingEntity method name, descriptor, and instruction sequence at the actual transformation stage for NeoForge 21.1.268. The class-level probe confirms the class name is visible at the transform stage.
 5. Test compatibility with other transformers and fail-closed behavior when the target structure differs.
 
 Do not enable the DamageContainer transformation until discovery and target-bytecode checks are complete, and regression tests cover cancelled damage, normal damage, invulnerability cooldown, nested damage, and exceptional exits.
