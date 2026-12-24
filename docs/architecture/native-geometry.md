@@ -1,6 +1,6 @@
 # Native Geometry Module
 
-Status: first Rust computation module; JNI batch smoke tests are under CI validation.
+Status: implemented and verified on Windows and Linux in GitHub Actions run [51619203146](https://github.com/GaMa-Studios/NFRC/actions/runs/51619203146).
 
 ## Scope
 
@@ -29,3 +29,8 @@ The API operates on caller-provided numeric snapshots. It does not retain Java a
 ## Not yet enabled in gameplay
 
 The module is currently exercised by native-load and compatibility smoke tests. No live entity, collision, pathfinding, or world subsystem uses it yet. No performance improvement is claimed. Before gameplay integration, compare semantics against Minecraft's actual AABB implementation and benchmark realistic batch sizes on Windows and Linux.
+
+
+## Verification
+
+The cross-platform CI run passed all six Rust tests, native library builds, JNI batch geometry smoke tests (`intersections=1`), and Java fallback smoke tests. The same test vector produced identical results with native execution enabled and with native execution disabled. This confirms the current bridge contract and fallback behavior, not a performance gain.

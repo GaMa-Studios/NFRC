@@ -1,6 +1,6 @@
 # NFRC Architecture Overview
 
-Status: architecture baseline with initial JNI geometry implementation underway.
+Status: architecture baseline with the first Rust geometry batch API implemented and cross-platform smoke-tested.
 
 ## Authority boundary
 

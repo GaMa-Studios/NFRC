@@ -57,7 +57,7 @@ The handler does not suppress or replace exceptions. Normal damage and unrelated
 
 GitHub Actions run [51614526918](https://github.com/GaMa-Studios/NFRC/actions/runs/51614526918) passed on Ubuntu and Windows. The dedicated-server test applied the transformer and verified 129 cancelled events (including a nested hit), with `damageContainers` empty afterward.
 
-The subsequent exception-path test is being run in branch `nfrc-009-damage-exceptions-rust-geometry`. It intentionally throws from a `LivingIncomingDamageEvent` listener, requires the throwable to propagate, and verifies the stack is empty before continuing with the cancelled/nested test. Do not treat that additional exception test as confirmed until its CI run passes.
+The exception-path test passed in GitHub Actions run [51619203146](https://github.com/GaMa-Studios/NFRC/actions/runs/51619203146) on Ubuntu and Windows. It intentionally throws from a `LivingIncomingDamageEvent` listener, verifies that the throwable propagates, and confirms the stack is empty before continuing with the cancelled/nested test. The final runtime report on both operating systems was `exception=propagated exceptionStack=0 cancelled=129 stackSize=0 nested=true`.
 
 The upstream issue remains useful as provenance, but NFRC's remediation is maintained in its own compatibility transformer rather than by modifying NeoForge source or copying PR #3101 wholesale.
 
