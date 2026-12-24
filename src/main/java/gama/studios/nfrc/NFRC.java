@@ -91,6 +91,8 @@ public final class NFRC {
             if (!containersAfterException.empty()) {
                 throw new IllegalStateException("DamageContainer stack leaked after hook exception: size=" + containersAfterException.size());
             }
+            cancelledTestHits.set(0);
+            nestedDamageTriggered = false;
 
             for (int i = 0; i < DAMAGE_CANCEL_TEST_HITS; i++) {
                 boolean damaged = zombie.hurt(level.damageSources().generic(), 1.0F);
