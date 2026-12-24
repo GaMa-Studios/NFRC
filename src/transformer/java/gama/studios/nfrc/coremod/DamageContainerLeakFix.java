@@ -94,8 +94,8 @@ public final class DamageContainerLeakFix {
         }
 
         boolean exceptionCleanupPresent = hasExceptionCleanup(owner, field, method, hook);
-        if (hasThrowableHandlerCovering(method, hook) && !exceptionCleanupPresent) {
-            return skipped("an unrecognized Throwable handler already covers the incoming-damage hook");
+        if (hasHandlerCovering(method, hook) && !exceptionCleanupPresent) {
+            return skipped("an unrecognized exception handler already covers the incoming-damage hook");
         }
 
         boolean changed = false;
@@ -145,7 +145,6 @@ public final class DamageContainerLeakFix {
         if (method.tryCatchBlocks == null) return false;
         int hookIndex = method.instructions.indexOf(hook);
         for (TryCatchBlockNode block : method.tryCatchBlocks) {
-            if (!THROWABLE.equals(block.type)) continue;
             int start = method.instructions.indexOf(block.start);
             int end = method.instructions.indexOf(block.end);
             if (start < 0 || end < 0 || hookIndex < start || hookIndex >= end) continue;
@@ -170,7 +169,7 @@ public final class DamageContainerLeakFix {
         return false;
     }
 
-    private static boolean hasThrowableHandlerCovering(MethodNode method, MethodInsnNode hook) {
+    private static boolean hasHandlerCovering(MethodNode method, MethodInsnNode hook) {
         if (method.tryCatchBlocks == null) return false;
         int hookIndex = method.instructions.indexOf(hook);
         for (TryCatchBlockNode block : method.tryCatchBlocks) {
