@@ -134,6 +134,9 @@ def main() -> int:
     saw_coremod_probe = False
     saw_coremod_duplicate = False
     saw_living_entity_transform = False
+    saw_damage_method = False
+    saw_damage_hook = False
+    saw_cancel_return_pattern = False
 
     try:
         while time.monotonic() < deadline:
@@ -153,6 +156,12 @@ def main() -> int:
                 saw_coremod_duplicate = True
             if "[NFRC-LIVING-ENTITY-TRANSFORM-PROBE]" in line:
                 saw_living_entity_transform = True
+            if "[NFRC-DAMAGE-AUDIT] method=hurt descriptor=(Lnet/minecraft/world/damagesource/DamageSource;F)Z" in line:
+                saw_damage_method = True
+            if "[NFRC-DAMAGE-AUDIT] incoming-hook" in line and "onEntityIncomingDamage" in line:
+                saw_damage_hook = True
+            if "[NFRC-DAMAGE-AUDIT] hook-window=" in line and "onEntityIncomingDamage" in line and "] 153 3 172 " in line:
+                saw_cancel_return_pattern = True
 
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
@@ -181,8 +190,11 @@ def main() -> int:
         if not saw_living_entity_transform:
             print("NFRC LivingEntity transformer was not invoked before server readiness.", file=sys.stderr)
             return 1
+        if not saw_damage_method or not saw_damage_hook or not saw_cancel_return_pattern:
+            print("NFRC did not find the expected LivingEntity.hurt incoming-damage cancellation branch.", file=sys.stderr)
+            return 1
 
-        print("Dedicated server reached the ready state; ITransformationService and LivingEntity transformer probes passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; transformer discovery, LivingEntity target, and hurt cancellation bytecode audit passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         try:
