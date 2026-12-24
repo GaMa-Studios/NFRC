@@ -74,7 +74,24 @@ public final class NFRC {
         damageTestEntity = zombie;
         cancelledTestHits.set(0);
         nestedDamageTriggered = false;
+        throwDamageOnce = true;
         try {
+            boolean exceptionPropagated = false;
+            try {
+                zombie.hurt(level.damageSources().generic(), 1.0F);
+            } catch (RuntimeException expected) {
+                exceptionPropagated = true;
+            }
+            if (!exceptionPropagated) {
+                throw new IllegalStateException("Incoming-damage listener exception did not propagate");
+            }
+            Field field = LivingEntity.class.getDeclaredField("damageContainers");
+            field.setAccessible(true);
+            Stack<?> containersAfterException = (Stack<?>) field.get(zombie);
+            if (!containersAfterException.empty()) {
+                throw new IllegalStateException("DamageContainer stack leaked after hook exception: size=" + containersAfterException.size());
+            }
+
             for (int i = 0; i < DAMAGE_CANCEL_TEST_HITS; i++) {
                 boolean damaged = zombie.hurt(level.damageSources().generic(), 1.0F);
                 if (damaged) {
