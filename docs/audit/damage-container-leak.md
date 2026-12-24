@@ -44,3 +44,22 @@ Before enabling a fix, NFRC must establish:
 ## Current decision
 
 Do not ship a transformer yet. The bug is confirmed, but the safe integration point and bytecode transformation lifecycle have not yet been proven. Keep this issue tracked as a high-priority correctness and memory-safety item.
+
+
+## Runtime bytecode confirmation — NeoForge 21.1.268
+
+A non-mutating ModLauncher transformer was run against the actual `LivingEntity` class during the dedicated-server launch. Cross-platform CI run [51610129787](https://github.com/GaMa-Studios/NFRC/actions/runs/51610129787) completed successfully on Ubuntu and Windows and reported the same method and instruction shape on both platforms.
+
+Observed transformed class data:
+
+- Class: `net.minecraft.world.entity.LivingEntity`
+- Field: `damageContainers`, descriptor `Ljava/util/Stack;`, access `4` (protected).
+- Method: `hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z`, public, 756 ASM instructions.
+- A `java/util/Stack.push(Object)` call occurs at instruction index 56.
+- `CommonHooks.onEntityIncomingDamage(LivingEntity, DamageContainer)Z` occurs at index 65.
+- Immediately after the hook call, the bytecode has `IFEQ`, then `ICONST_0`, then `IRETURN`. A true hook result therefore takes the fall-through cancellation branch and returns false immediately.
+- The first `Stack.pop()` call in the method is at index 281; the normal-exit pop is at index 749. Neither can execute on the cancellation branch that returns immediately after the hook.
+
+This is direct runtime evidence of the leak in the exact 21.1.268 development server transformation stage, not merely a source-patch inference. The transformer returned the original ClassNode unchanged during this audit.
+
+The next remediation step can now target this exact method and branch. It must still use a structural matcher (not instruction indices), require the expected field type, unique hook invocation, push-before-hook, and exact conditional-return shape, and skip mutation if any check is ambiguous or absent. The fix should insert exactly one `damageContainers.pop()` on the true/cancelled branch before the `ICONST_0; IRETURN`, preserving the return value and all other paths.
