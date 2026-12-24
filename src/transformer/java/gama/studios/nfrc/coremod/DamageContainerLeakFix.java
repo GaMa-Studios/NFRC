@@ -145,6 +145,7 @@ public final class DamageContainerLeakFix {
         if (method.tryCatchBlocks == null) return false;
         int hookIndex = method.instructions.indexOf(hook);
         for (TryCatchBlockNode block : method.tryCatchBlocks) {
+            if (!THROWABLE.equals(block.type)) continue;
             int start = method.instructions.indexOf(block.start);
             int end = method.instructions.indexOf(block.end);
             if (start < 0 || end < 0 || hookIndex < start || hookIndex >= end) continue;
@@ -173,7 +174,6 @@ public final class DamageContainerLeakFix {
         if (method.tryCatchBlocks == null) return false;
         int hookIndex = method.instructions.indexOf(hook);
         for (TryCatchBlockNode block : method.tryCatchBlocks) {
-            if (!THROWABLE.equals(block.type)) continue;
             int start = method.instructions.indexOf(block.start);
             int end = method.instructions.indexOf(block.end);
             if (start >= 0 && end >= 0 && hookIndex >= start && hookIndex < end) return true;
