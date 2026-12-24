@@ -31,12 +31,12 @@ This is not the same mechanism as declaring a custom ITransformationService. The
 
 ## NFRC decision
 
-Preferred first prototype: a small, isolated ModLauncher ITransformationService provider packaged in the NFRC mod JAR, with no Minecraft/FML class references in the service bootstrap class. It should use only the ModLauncher/ASM APIs available at the SERVICE layer and return one narrowly targeted transformer.
+Preferred first prototype: implement the FML SPI `net.neoforged.neoforgespi.coremod.ICoreMod` in the ordinary NFRC mod JAR and register it through `META-INF/services/net.neoforged.neoforgespi.coremod.ICoreMod`. The 1.21.1 `LaunchContext.loadServices` implementation iterates the available module layers, and `FMLServiceProvider.transformers()` calls that loader for `ICoreMod` after mod discovery. This makes the GAME-layer mod JAR a viable provider location without adding a separate custom transformation service. Keep the CoreMod implementation isolated and return only a narrowly targeted transformer.
 
 Do not yet implement the DamageContainer patch. The following are still unverified:
 
-1. The exact provider metadata emitted by the current Gradle/ModDevGradle packaging and recognized by NeoForge 21.1.268's SecureJar.
-2. That the NFRC JAR is admitted to the SERVICE layer in both production server and development server launches.
+1. The exact ICoreMod service metadata emitted by the current Gradle/ModDevGradle packaging and visible to the GAME-layer ServiceLoader in NeoForge 21.1.268.
+2. That the NFRC mod JAR's ICoreMod provider is visible exactly once in production server and development server launches.
 3. That the service is instantiated exactly once and its transformer is registered before LivingEntity is defined.
 4. The exact class/method name, descriptor, and instruction sequence at the actual transformation stage for NeoForge 21.1.268.
 5. Compatibility with other transformers and fail-closed behavior when the target method differs.
@@ -45,4 +45,4 @@ The prototype must log its discovery/initialization, expose a deterministic test
 
 ## Conclusion
 
-A transformer can be discovered from a normal JAR in the production mods/ directory when that JAR provides the ModLauncher ITransformationService service. A separate FMLModType=LIBRARY JAR is not established as a requirement by the inspected 1.21.1 source. However, NFRC's exact artifact packaging and runtime registration have not yet been tested, so the integration is not marked complete.
+A normal mod JAR can provide an ICoreMod implementation: FML's launch context enumerates services across module layers, and FMLServiceProvider explicitly asks it for ICoreMod providers when assembling transformers. A separate FMLModType=LIBRARY JAR is therefore not required by the inspected loading path, although some mods may choose that packaging to isolate the coremod implementation. NFRC's exact service metadata and runtime registration have not yet been tested, so the integration is not marked complete.
