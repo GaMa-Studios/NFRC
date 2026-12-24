@@ -16,34 +16,38 @@ public final class NativeGeometry {
      * @return number of intersections; output[0..boxCount) receives the per-box result.
      */
     public static int countAabbIntersections(double[] boxes, double[] query, boolean[] output) {
-        validateInputs(boxes, query, output);
+        validateArrayShapes(boxes, query, output);
         if (NativeBridge.isAvailable()) return nativeAabbIntersections(boxes, query, output);
+        validateCoordinates(boxes, query);
         return javaKernel(boxes, query, output);
     }
 
     /** Java reference implementation used for differential tests and benchmarks. */
     static int countAabbIntersectionsJavaReference(double[] boxes, double[] query, boolean[] output) {
-        validateInputs(boxes, query, output);
+        validateArrayShapes(boxes, query, output);
+        validateCoordinates(boxes, query);
         return javaKernel(boxes, query, output);
     }
 
     /** End-to-end native path, including JNI array transfer and native-side allocations. */
     static int countAabbIntersectionsNativeBenchmark(double[] boxes, double[] query, boolean[] output) {
-        validateInputs(boxes, query, output);
+        validateArrayShapes(boxes, query, output);
         if (!NativeBridge.isAvailable()) throw new IllegalStateException("Native bridge is unavailable");
         return nativeAabbIntersections(boxes, query, output);
     }
 
-    private static void validateInputs(double[] boxes, double[] query, boolean[] output) {
+    private static void validateArrayShapes(double[] boxes, double[] query, boolean[] output) {
         Objects.requireNonNull(boxes, "boxes");
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(output, "output");
         if (boxes.length % 6 != 0) throw new IllegalArgumentException("boxes length must be divisible by six");
         if (query.length != 6) throw new IllegalArgumentException("query must contain six coordinates");
-        int count = boxes.length / 6;
-        if (output.length < count) throw new IllegalArgumentException("output array is too small");
+        if (output.length < boxes.length / 6) throw new IllegalArgumentException("output array is too small");
+    }
+
+    private static void validateCoordinates(double[] boxes, double[] query) {
         validateBox(query, 0);
-        for (int i = 0; i < count; i++) validateBox(boxes, i * 6);
+        for (int i = 0; i < boxes.length / 6; i++) validateBox(boxes, i * 6);
     }
 
     private static int javaKernel(double[] boxes, double[] query, boolean[] output) {
