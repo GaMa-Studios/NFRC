@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import queue
+import shutil
 import socket
 import struct
 import subprocess
@@ -98,6 +99,16 @@ def main() -> int:
             "online-mode=false\n",
             encoding="utf-8",
         )
+
+    transformer_jars = list((ROOT / "build" / "libs").glob("nfrc-transformer*.jar"))
+    if len(transformer_jars) != 1:
+        print(f"Expected one NFRC transformer companion JAR, found {len(transformer_jars)}.", file=sys.stderr)
+        return 1
+    mods_directory = ROOT / "run" / "mods"
+    mods_directory.mkdir(parents=True, exist_ok=True)
+    for stale_jar in mods_directory.glob("nfrc-transformer*.jar"):
+        stale_jar.unlink()
+    shutil.copy2(transformer_jars[0], mods_directory / "nfrc-transformer.jar")
 
     command = (
         ["cmd", "/c", "gradle.bat", "runServer", "--no-daemon", "--console=plain"]
