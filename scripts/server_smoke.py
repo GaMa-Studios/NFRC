@@ -146,9 +146,9 @@ def main() -> int:
                 break
 
             print(line, end="", flush=True)
-            if "[NFRC-COREMOD-PROBE]" in line:
+            if "[NFRC-TRANSFORM-SERVICE]" in line:
                 saw_coremod_probe = True
-            if "[NFRC-COREMOD-PROBE-DUPLICATE]" in line:
+            if "[NFRC-TRANSFORM-SERVICE-DUPLICATE]" in line:
                 saw_coremod_duplicate = True
 
             lowered = line.lower()
@@ -170,13 +170,13 @@ def main() -> int:
             return 1
 
         if not saw_coremod_probe:
-            print("NFRC ICoreMod provider was not discovered before server readiness.", file=sys.stderr)
+            print("NFRC ITransformationService provider was not discovered before server readiness.", file=sys.stderr)
             return 1
         if saw_coremod_duplicate:
-            print("NFRC ICoreMod provider was queried more than once.", file=sys.stderr)
+            print("NFRC ITransformationService provider was initialized more than once.", file=sys.stderr)
             return 1
 
-        print("Dedicated server reached the ready state; ICoreMod discovery passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; ITransformationService discovery passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         try:
