@@ -21,28 +21,31 @@ ModLauncher then loads ITransformationService implementations with ServiceLoader
 
 ## Important distinction: Java CoreMods
 
-FancyModLoader's FMLServiceProvider.transformers() also loads Java ICoreMod implementations through ServiceLoaderUtil.loadServices(launchContext, ICoreMod.class). It then obtains each provider's transformers and returns them to ModLauncher.
+FancyModLoader's FMLServiceProvider.transformers() also loads Java ICoreMod implementations through ServiceLoaderUtil.loadServices(launchContext, ICoreMod.class). LaunchContext.loadServices iterates the available module layers, including the GAME layer. This makes ICoreMod providers discoverable from normal production mod modules.
+
+However, the development classpath path has a limitation: ClasspathTransformerDiscoverer scans service resources only for TransformerDiscovererConstants.SERVICES. That explicit set includes ITransformationService but does not include ICoreMod. The development classpath scan therefore does not make a plain ICoreMod service file available through the same mechanism. Our first CI probe confirmed this: the ordinary ICoreMod provider was not queried during ModDevGradle's forgeserverdev launch.
 
 Sources:
 - [FMLServiceProvider.java](https://github.com/neoforged/FancyModLoader/blob/1.21.1/loader/src/main/java/net/neoforged/fml/loading/FMLServiceProvider.java)
 - [ServiceLoaderUtil.java](https://github.com/neoforged/FancyModLoader/blob/1.21.1/loader/src/main/java/net/neoforged/fml/util/ServiceLoaderUtil.java)
-
-This is not the same mechanism as declaring a custom ITransformationService. The current source shows that the FML service itself is responsible for enumerating Java CoreMods after launch context setup. The precise packaging/discovery behavior for an NFRC ICoreMod provider must be verified against the exact 4.0.45 runtime before choosing that route.
+- [LaunchContext.java](https://github.com/neoforged/FancyModLoader/blob/1.21.1/loader/src/main/java/net/neoforged/fml/loading/LaunchContext.java)
+- [ClasspathTransformerDiscoverer.java](https://github.com/neoforged/FancyModLoader/blob/1.21.1/loader/src/main/java/net/neoforged/fml/loading/ClasspathTransformerDiscoverer.java)
 
 ## NFRC decision
 
-Preferred first prototype: implement the FML SPI `net.neoforged.neoforgespi.coremod.ICoreMod` in the ordinary NFRC mod JAR and register it through `META-INF/services/net.neoforged.neoforgespi.coremod.ICoreMod`. The 1.21.1 `LaunchContext.loadServices` implementation iterates the available module layers, and `FMLServiceProvider.transformers()` calls that loader for `ICoreMod` after mod discovery. This makes the GAME-layer mod JAR a viable provider location without adding a separate custom transformation service. Keep the CoreMod implementation isolated and return only a narrowly targeted transformer.
+Use a small ModLauncher ITransformationService provider registered in the NFRC mod JAR through META-INF/services/cpw.mods.modlauncher.api.ITransformationService. This service type is explicitly in TransformerDiscovererConstants.SERVICES, so it is eligible for both production mods-directory discovery and development classpath discovery. Keep the bootstrap class isolated from Minecraft/FML game classes and use only the ModLauncher/ASM API surface available to the SERVICE layer.
 
-Do not yet implement the DamageContainer patch. The following are still unverified:
+A no-op service probe has now been added. It prints a unique marker from onLoad and initialize, and the server smoke test requires that marker before accepting server readiness. The service currently returns an empty transformer list; it does not modify bytecode.
 
-1. The exact ICoreMod service metadata emitted by the current Gradle/ModDevGradle packaging and visible to the GAME-layer ServiceLoader in NeoForge 21.1.268.
-2. That the NFRC mod JAR's ICoreMod provider is visible exactly once in production server and development server launches.
-3. That the service is instantiated exactly once and its transformer is registered before LivingEntity is defined.
-4. The exact class/method name, descriptor, and instruction sequence at the actual transformation stage for NeoForge 21.1.268.
-5. Compatibility with other transformers and fail-closed behavior when the target method differs.
+Remaining verification:
+1. Confirm the service is discovered exactly once on Linux and Windows dev-server launches.
+2. Add a production-style packaged-JAR test, because the current server smoke test launches the ModDevGradle development target.
+3. Confirm transformer registration happens before LivingEntity is defined.
+4. Inspect the exact LivingEntity method name, descriptor, and instruction sequence at the actual transformation stage for NeoForge 21.1.268.
+5. Test compatibility with other transformers and fail-closed behavior when the target structure differs.
 
-The prototype must log its discovery/initialization, expose a deterministic test marker, and fail closed without modifying bytecode if the expected class/method structure is absent or ambiguous. No transformation should be enabled in production until the server smoke test proves the service is loaded and regression tests cover cancellation, normal damage, invulnerability cooldown, nested damage, and exceptional exits.
+Do not enable the DamageContainer transformation until discovery and target-bytecode checks are complete, and regression tests cover cancelled damage, normal damage, invulnerability cooldown, nested damage, and exceptional exits.
 
 ## Conclusion
 
-A normal mod JAR can provide an ICoreMod implementation: FML's launch context enumerates services across module layers, and FMLServiceProvider explicitly asks it for ICoreMod providers when assembling transformers. A separate FMLModType=LIBRARY JAR is therefore not required by the inspected loading path, although some mods may choose that packaging to isolate the coremod implementation. NFRC's exact service metadata and runtime registration have not yet been tested, so the integration is not marked complete.
+A normal mod JAR can provide an ITransformationService when its service metadata is visible to the ModLauncher SERVICE layer. The inspected FancyModLoader source supports this in production and development discovery paths. ICoreMod is also loaded from module layers in production, but the current development classpath scanner does not explicitly discover ICoreMod service declarations. NFRC therefore uses ITransformationService for consistent dev/prod discovery. Runtime registration remains under CI verification.
