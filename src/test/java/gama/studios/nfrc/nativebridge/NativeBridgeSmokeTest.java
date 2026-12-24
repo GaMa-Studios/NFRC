@@ -38,7 +38,7 @@ public final class NativeBridgeSmokeTest {
                 -2.0, -2.0, -2.0, -1.0, -1.0, -1.0
         };
         boolean[] output = new boolean[3];
-        int count = NativeGeometry.countAabbIntersections(boxes, query, output);
+        int count = executeGeometryPath(boxes, query, output);
         if (count != 1 || !output[0] || output[1] || output[2]) {
             throw new AssertionError("Batch AABB result mismatch: count=" + count
                     + ", output=" + java.util.Arrays.toString(output));
@@ -69,7 +69,7 @@ public final class NativeBridgeSmokeTest {
         reference[count] = true;
         actual[count] = true;
         int expected = NativeGeometry.countAabbIntersectionsJavaReference(boxes, query, reference);
-        int observed = NativeGeometry.countAabbIntersections(boxes, query, actual);
+        int observed = executeGeometryPath(boxes, query, actual);
         if (expected != observed || !java.util.Arrays.equals(reference, actual)) {
             throw new AssertionError("Randomized Java/native geometry differential mismatch");
         }
@@ -77,7 +77,7 @@ public final class NativeBridgeSmokeTest {
 
         double[] touching = {1, 0, 0, 2, 1, 1};
         boolean[] touchingResult = new boolean[1];
-        if (NativeGeometry.countAabbIntersections(touching, new double[]{0, 0, 0, 1, 1, 1}, touchingResult) != 0
+        if (executeGeometryPath(touching, new double[]{0, 0, 0, 1, 1, 1}, touchingResult) != 0
                 || touchingResult[0]) {
             throw new AssertionError("AABBs touching only at a face must not intersect");
         }
@@ -91,5 +91,11 @@ public final class NativeBridgeSmokeTest {
         if (!rejected) throw new AssertionError("Non-finite AABB coordinates were accepted");
         System.out.println("NFRC geometry differential test passed; boxes=" + count + " intersections=" + observed);
     }
+    private static int executeGeometryPath(double[] boxes, double[] query, boolean[] output) {
+        return NativeBridge.isAvailable()
+                ? NativeGeometry.countAabbIntersectionsNativeExperimental(boxes, query, output)
+                : NativeGeometry.countAabbIntersections(boxes, query, output);
+    }
+
 }
 
