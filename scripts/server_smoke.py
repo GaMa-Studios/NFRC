@@ -158,7 +158,7 @@ def main() -> int:
                 saw_living_entity_transform = True
             if "[NFRC-DAMAGE-AUDIT] method=hurt descriptor=(Lnet/minecraft/world/damagesource/DamageSource;F)Z" in line:
                 saw_damage_method = True
-            if "[NFRC-DAMAGE-AUDIT] incoming-hook" in line and "onEntityIncomingDamage" in line:
+            if "[NFRC-DAMAGE-AUDIT] incoming-hook" in line and "owner=net/neoforged/neoforge/common/CommonHooks" in line:
                 saw_damage_hook = True
             if "[NFRC-DAMAGE-AUDIT] hook-window=" in line and "onEntityIncomingDamage" in line and "] 153 3 172 " in line:
                 saw_cancel_return_pattern = True
