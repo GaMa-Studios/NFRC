@@ -79,7 +79,7 @@ public final class NFRC {
             boolean exceptionPropagated = false;
             try {
                 zombie.hurt(level.damageSources().generic(), 1.0F);
-            } catch (RuntimeException expected) {
+            } catch (Throwable expected) {
                 exceptionPropagated = true;
             }
             if (!exceptionPropagated) {
