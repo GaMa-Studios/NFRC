@@ -9,7 +9,7 @@ import java.util.Random;
  */
 public final class GeometryBenchmark {
     private static final int[] BATCH_SIZES = {1, 8, 32, 128, 512, 2048, 8192, 32768};
-    private static final int SAMPLES = 3;
+    private static final int SAMPLES = 5;
     private static final int TARGET_BOX_CHECKS_PER_SAMPLE = 250_000;
 
     private GeometryBenchmark() {}
@@ -37,7 +37,7 @@ public final class GeometryBenchmark {
             }
 
             int iterations = Math.max(200, TARGET_BOX_CHECKS_PER_SAMPLE / batchSize);
-            int warmupIterations = Math.max(100, iterations / 5);
+            int warmupIterations = Math.max(1_000, Math.min(10_000, 10_000_000 / batchSize));
             run(boxes, query, javaOutput, warmupIterations, false);
             run(boxes, query, nativeOutput, warmupIterations, true);
 
