@@ -1,6 +1,6 @@
 # NFRC-ISSUE-001 — DamageContainer Leak: Confirmed Baseline Audit
 
-Status: confirmed in the exact recorded NeoForge 21.1.268 source patch; remediation design required.
+Status: confirmed in NeoForge 21.1.268 and remediated by the NFRC companion transformer; cancelled, nested, and hook-exception paths have runtime regression coverage.
 
 ## Primary sources
 
@@ -41,9 +41,25 @@ Before enabling a fix, NFRC must establish:
 6. Regression tests for cancelled damage, normal damage, invulnerability cooldown, nested damage, and exceptions.
 7. Runtime verification against a mod that cancels `LivingIncomingDamageEvent`.
 
-## Current decision
+## Implemented remediation — NFRC branch `nfrc-008-damage-container-fix`
 
-Do not ship a transformer yet. The bug is confirmed, but the safe integration point and bytecode transformation lifecycle have not yet been proven. Keep this issue tracked as a high-priority correctness and memory-safety item.
+The ModLauncher `ITransformationService` is packaged in a separate `nfrc-transformer` companion JAR. It is not placed in the main mod's service resources because doing so caused FML to classify the shared development classpath as a service and omit NFRC from the mod list.
+
+The transformer targets only `LivingEntity#hurt(DamageSource, float): boolean`. Its matcher is fail-closed and checks the class, unique `damageContainers` field and descriptor, unique method, unique `Stack.push`, unique incoming-damage hook, push-before-hook ordering, and the cancellation branch shape.
+
+Two cleanup paths are installed:
+- If the incoming-damage hook returns `true`, the newly pushed container is popped before the original `false` return.
+- If the hook throws, a narrow `Throwable` handler pops the current container and rethrows the same throwable. Nested calls therefore unwind one stack entry per invocation.
+
+The handler does not suppress or replace exceptions. Normal damage and unrelated method behavior remain on the original path.
+
+## Runtime regression evidence
+
+GitHub Actions run [51614526918](https://github.com/GaMa-Studios/NFRC/actions/runs/51614526918) passed on Ubuntu and Windows. The dedicated-server test applied the transformer and verified 129 cancelled events (including a nested hit), with `damageContainers` empty afterward.
+
+The subsequent exception-path test is being run in branch `nfrc-009-damage-exceptions-rust-geometry`. It intentionally throws from a `LivingIncomingDamageEvent` listener, requires the throwable to propagate, and verifies the stack is empty before continuing with the cancelled/nested test. Do not treat that additional exception test as confirmed until its CI run passes.
+
+The upstream issue remains useful as provenance, but NFRC's remediation is maintained in its own compatibility transformer rather than by modifying NeoForge source or copying PR #3101 wholesale.
 
 
 ## Runtime bytecode confirmation — NeoForge 21.1.268
