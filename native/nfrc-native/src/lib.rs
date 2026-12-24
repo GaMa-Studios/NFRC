@@ -61,28 +61,15 @@ pub extern "system" fn Java_gama_studios_nfrc_nativebridge_NativeGeometry_native
         }
     };
 
-    let mut flags = vec![0 as jboolean; boxes_len / 6];
-    let count = match geometry::batch_intersections(query_box, &packed_boxes, &mut flags.iter_mut().map(|v| *v != 0).collect::<Vec<_>>()) {
+    let mut bool_flags = vec![false; boxes_len / 6];
+    let count = match geometry::batch_intersections(query_box, &packed_boxes, &mut bool_flags) {
         Ok(value) => value,
         Err(_) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", "Candidate AABB coordinates must be finite and ordered");
             return -1;
         }
     };
-    // Recompute the compact flags without allocating any game objects.
-    for index in 0..flags.len() {
-        let offset = index * 6;
-        let min = geometry::Vec3::new(packed_boxes[offset], packed_boxes[offset + 1], packed_boxes[offset + 2]);
-        let max = geometry::Vec3::new(packed_boxes[offset + 3], packed_boxes[offset + 4], packed_boxes[offset + 5]);
-        let candidate = match geometry::Aabb::try_new(min, max) {
-            Ok(value) => value,
-            Err(_) => {
-                let _ = env.throw_new("java/lang/IllegalArgumentException", "Candidate AABB coordinates must be finite and ordered");
-                return -1;
-            }
-        };
-        flags[index] = if query_box.intersects(candidate) { 1 } else { 0 };
-    }
+    let flags: Vec<jboolean> = bool_flags.into_iter().map(|intersects| if intersects { 1 } else { 0 }).collect();
     if env.set_boolean_array_region(&mut output, 0, &flags).is_err() {
         return -1;
     }
