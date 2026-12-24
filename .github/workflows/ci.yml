@@ -40,3 +40,5 @@ jobs:
         run: gradle nativeSmokeTest --no-daemon
       - name: Test Java compatibility fallback
         run: gradle compatibilitySmokeTest --no-daemon
+      - name: Test dedicated server startup and shutdown
+        run: python scripts/server_smoke.py
