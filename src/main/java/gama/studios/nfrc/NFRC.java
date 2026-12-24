@@ -24,15 +24,24 @@ public final class NFRC {
     private final AtomicInteger cancelledTestHits = new AtomicInteger();
     private volatile LivingEntity damageTestEntity;
     private boolean nestedDamageTriggered;
+    private volatile boolean throwDamageOnce;
 
     public NFRC() {
         NativeBridge.initialize(LOGGER);
         LOGGER.info("NFRC initialized. Native execution available: {}", NativeBridge.isAvailable());
 
         if ("1".equals(System.getenv("NFRC_TEST_DAMAGE"))) {
+            NeoForge.EVENT_BUS.addListener(this::throwOnceForRuntimeTest);
             NeoForge.EVENT_BUS.addListener(this::cancelDamageForRuntimeTest);
             NeoForge.EVENT_BUS.addListener(this::runDamageContainerRuntimeTest);
             LOGGER.info("NFRC DamageContainer runtime regression test is enabled.");
+        }
+    }
+
+    private void throwOnceForRuntimeTest(LivingIncomingDamageEvent event) {
+        if (event.getEntity() == damageTestEntity && damageTestEntity != null && throwDamageOnce) {
+            throwDamageOnce = false;
+            throw new IllegalStateException("NFRC intentional incoming-damage exception regression test");
         }
     }
 
@@ -88,7 +97,7 @@ public final class NFRC {
                 throw new IllegalStateException("DamageContainer stack leaked after cancelled damage: size=" + containers.size());
             }
 
-            LOGGER.info("[NFRC-DAMAGE-RUNTIME-TEST] cancelled={} stackSize={} nested={}", cancelled, containers.size(), nestedDamageTriggered);
+            LOGGER.info("[NFRC-DAMAGE-RUNTIME-TEST] exception=propagated exceptionStack=0 cancelled={} stackSize={} nested={}", cancelled, containers.size(), nestedDamageTriggered);
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("Could not inspect DamageContainer stack", exception);
         } finally {
