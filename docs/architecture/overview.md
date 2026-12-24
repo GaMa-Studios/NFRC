@@ -1,6 +1,6 @@
 # NFRC Architecture Overview
 
-Status: proposed architecture; implementation has not started.
+Status: architecture baseline with initial JNI geometry implementation underway.
 
 ## Authority boundary
 
