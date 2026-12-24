@@ -16,6 +16,25 @@ public final class NativeGeometry {
      * @return number of intersections; output[0..boxCount) receives the per-box result.
      */
     public static int countAabbIntersections(double[] boxes, double[] query, boolean[] output) {
+        validateInputs(boxes, query, output);
+        if (NativeBridge.isAvailable()) return nativeAabbIntersections(boxes, query, output);
+        return javaKernel(boxes, query, output);
+    }
+
+    /** Java reference implementation used for differential tests and benchmarks. */
+    static int countAabbIntersectionsJavaReference(double[] boxes, double[] query, boolean[] output) {
+        validateInputs(boxes, query, output);
+        return javaKernel(boxes, query, output);
+    }
+
+    /** End-to-end native path, including JNI array transfer and native-side allocations. */
+    static int countAabbIntersectionsNativeBenchmark(double[] boxes, double[] query, boolean[] output) {
+        validateInputs(boxes, query, output);
+        if (!NativeBridge.isAvailable()) throw new IllegalStateException("Native bridge is unavailable");
+        return nativeAabbIntersections(boxes, query, output);
+    }
+
+    private static void validateInputs(double[] boxes, double[] query, boolean[] output) {
         Objects.requireNonNull(boxes, "boxes");
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(output, "output");
@@ -25,11 +44,11 @@ public final class NativeGeometry {
         if (output.length < count) throw new IllegalArgumentException("output array is too small");
         validateBox(query, 0);
         for (int i = 0; i < count; i++) validateBox(boxes, i * 6);
+    }
 
-        if (NativeBridge.isAvailable()) return nativeAabbIntersections(boxes, query, output);
-
+    private static int javaKernel(double[] boxes, double[] query, boolean[] output) {
         int intersections = 0;
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < boxes.length / 6; i++) {
             int offset = i * 6;
             boolean hit = boxes[offset + 3] > query[0] && boxes[offset] < query[3]
                     && boxes[offset + 4] > query[1] && boxes[offset + 1] < query[4]
