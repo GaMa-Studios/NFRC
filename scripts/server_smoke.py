@@ -106,6 +106,9 @@ def main() -> int:
     )
     print(f"Starting disposable NeoForge server: {' '.join(command)}", flush=True)
 
+    environment = os.environ.copy()
+    environment["NFRC_TEST_DAMAGE"] = "1"
+
     process = subprocess.Popen(
         command,
         cwd=ROOT,
@@ -116,6 +119,7 @@ def main() -> int:
         encoding="utf-8",
         errors="replace",
         bufsize=1,
+        env=environment,
     )
 
     lines: queue.Queue[str | None] = queue.Queue()
@@ -137,6 +141,9 @@ def main() -> int:
     saw_damage_method = False
     saw_damage_hook = False
     saw_cancel_return_pattern = False
+    saw_damage_fix_applied = False
+    saw_damage_runtime_test = False
+    saw_damage_fix_skipped = False
 
     try:
         while time.monotonic() < deadline:
@@ -162,6 +169,12 @@ def main() -> int:
                 saw_damage_hook = True
             if "[NFRC-DAMAGE-AUDIT] hook-window=" in line and "onEntityIncomingDamage" in line and "] 153 3 172 " in line:
                 saw_cancel_return_pattern = True
+            if "[NFRC-DAMAGE-FIX] applied:" in line:
+                saw_damage_fix_applied = True
+            if "[NFRC-DAMAGE-RUNTIME-TEST] cancelled=128 stackSize=0" in line:
+                saw_damage_runtime_test = True
+            if "[NFRC-DAMAGE-FIX-SKIPPED]" in line:
+                saw_damage_fix_skipped = True
 
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
@@ -193,8 +206,14 @@ def main() -> int:
         if not saw_damage_method or not saw_damage_hook or not saw_cancel_return_pattern:
             print("NFRC did not find the expected LivingEntity.hurt incoming-damage cancellation branch.", file=sys.stderr)
             return 1
+        if saw_damage_fix_skipped or not saw_damage_fix_applied:
+            print("NFRC DamageContainer fix was skipped instead of being applied.", file=sys.stderr)
+            return 1
+        if not saw_damage_runtime_test:
+            print("NFRC cancelled-damage runtime regression test did not report an empty stack.", file=sys.stderr)
+            return 1
 
-        print("Dedicated server reached the ready state; transformer discovery, LivingEntity target, and hurt cancellation bytecode audit passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; bytecode fix and cancelled-damage runtime regression passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         try:
