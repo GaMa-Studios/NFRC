@@ -11,7 +11,8 @@ The benchmark uses deterministic, pre-generated AABB snapshots with batch sizes 
 For each batch size:
 - Java and native results are compared before timing.
 - Both paths receive warm-up iterations.
-- Three samples are collected for each implementation.
+- Five samples are collected for each implementation, alternating measurement order.
+- Warm-up is scaled by batch size, targeting at least 1000 calls per path and up to roughly ten million candidate checks.
 - The median nanoseconds per batch is reported.
 - A Java/native time ratio is printed as descriptive data only.
 
