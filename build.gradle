@@ -63,6 +63,10 @@ def nativeLibraryFile = layout.projectDirectory.file(
         "target/release/${System.mapLibraryName('nfrc_native')}"
 )
 
+dependencies {
+    testImplementation 'org.slf4j:slf4j-api:2.0.16'
+}
+
 tasks.register('nativeSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Loads the Rust native library in a fresh JVM and calls the JNI ABI probe.'
