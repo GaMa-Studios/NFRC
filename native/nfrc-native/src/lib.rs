@@ -1,10 +1,24 @@
 use jni::objects::{JBooleanArray, JClass, JDoubleArray};
 use jni::sys::{jboolean, jint};
 use jni::JNIEnv;
+use std::cell::RefCell;
 
 pub mod geometry;
 
 const NFRC_NATIVE_ABI_VERSION: jint = 1;
+const MAX_RETAINED_SCRATCH_BOXES: usize = 65_536;
+
+#[derive(Default)]
+struct NativeScratch {
+    packed_boxes: Vec<f64>,
+    flags: Vec<jboolean>,
+}
+
+thread_local! {
+    /// Reuses transfer buffers per calling thread. Retained capacity is bounded:
+    /// larger one-off batches use temporary buffers and release them on return.
+    static NATIVE_SCRATCH: RefCell<NativeScratch> = RefCell::new(NativeScratch::default());
+}
 
 /// Returns the native bridge ABI version without transferring game state.
 #[no_mangle]
@@ -43,10 +57,43 @@ pub extern "system" fn Java_gama_studios_nfrc_nativebridge_NativeGeometry_native
         return -1;
     }
 
-    let mut packed_boxes = vec![0.0f64; boxes_len];
+    if boxes_len / 6 > MAX_RETAINED_SCRATCH_BOXES {
+        let mut packed_boxes = Vec::with_capacity(boxes_len);
+        let mut flags = Vec::with_capacity(boxes_len / 6);
+        return execute_aabb_batch(&mut env, &boxes, &query, &mut output, boxes_len, &mut packed_boxes, &mut flags);
+    }
+
+    NATIVE_SCRATCH.with(|scratch_cell| {
+        let Ok(mut scratch) = scratch_cell.try_borrow_mut() else {
+            let _ = env.throw_new("java/lang/IllegalStateException", "Reentrant NFRC native geometry call on the same thread");
+            return -1;
+        };
+        execute_aabb_batch(
+            &mut env,
+            &boxes,
+            &query,
+            &mut output,
+            boxes_len,
+            &mut scratch.packed_boxes,
+            &mut scratch.flags,
+        )
+    })
+}
+
+fn execute_aabb_batch(
+    env: &mut JNIEnv,
+    boxes: &JDoubleArray,
+    query: &JDoubleArray,
+    output: &mut JBooleanArray,
+    boxes_len: usize,
+    packed_boxes: &mut Vec<f64>,
+    flags: &mut Vec<jboolean>,
+) -> jint {
+    packed_boxes.resize(boxes_len, 0.0);
+    flags.resize(boxes_len / 6, 0);
     let mut packed_query = [0.0f64; 6];
-    if env.get_double_array_region(&boxes, 0, &mut packed_boxes).is_err()
-        || env.get_double_array_region(&query, 0, &mut packed_query).is_err() {
+    if env.get_double_array_region(boxes, 0, packed_boxes).is_err()
+        || env.get_double_array_region(query, 0, &mut packed_query).is_err() {
         return -1;
     }
 
@@ -61,15 +108,14 @@ pub extern "system" fn Java_gama_studios_nfrc_nativebridge_NativeGeometry_native
         }
     };
 
-    let mut flags = vec![0 as jboolean; boxes_len / 6];
-    let count = match geometry::batch_intersections_bytes(query_box, &packed_boxes, &mut flags) {
+    let count = match geometry::batch_intersections_bytes(query_box, packed_boxes, flags) {
         Ok(value) => value,
         Err(_) => {
             let _ = env.throw_new("java/lang/IllegalArgumentException", "Candidate AABB coordinates must be finite and ordered");
             return -1;
         }
     };
-    if env.set_boolean_array_region(&mut output, 0, &flags).is_err() {
+    if env.set_boolean_array_region(output, 0, flags).is_err() {
         return -1;
     }
     count as jint
