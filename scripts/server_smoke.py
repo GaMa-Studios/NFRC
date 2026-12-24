@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Launch the ModDevGradle dedicated server, wait for readiness, then stop it."""
+"""Launch the ModDevGradle dedicated server, verify readiness, and stop it via RCON."""
 
 from __future__ import annotations
 
 import os
 import queue
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -13,23 +15,87 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STARTUP_TIMEOUT_SECONDS = 240
+RCON_TIMEOUT_SECONDS = 30
 SHUTDOWN_TIMEOUT_SECONDS = 45
+RCON_PASSWORD = "nfrc-ci-smoke-password"
+RCON_PORT = 25575
+
+
+def receive_exact(connection: socket.socket, size: int) -> bytes:
+    chunks = bytearray()
+    while len(chunks) < size:
+        chunk = connection.recv(size - len(chunks))
+        if not chunk:
+            raise ConnectionError("RCON connection closed while reading a packet")
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def receive_packet(connection: socket.socket) -> tuple[int, int, str]:
+    packet_length = struct.unpack("<i", receive_exact(connection, 4))[0]
+    payload = receive_exact(connection, packet_length)
+    request_id, packet_type = struct.unpack("<ii", payload[:8])
+    body = payload[8:-2].decode("utf-8", errors="replace")
+    return request_id, packet_type, body
+
+
+def send_packet(connection: socket.socket, request_id: int, packet_type: int, body: str) -> None:
+    encoded_body = body.encode("utf-8") + b"\x00\x00"
+    payload = struct.pack("<ii", request_id, packet_type) + encoded_body
+    connection.sendall(struct.pack("<i", len(payload)) + payload)
+
+
+def stop_via_rcon() -> None:
+    deadline = time.monotonic() + RCON_TIMEOUT_SECONDS
+    last_error: Exception | None = None
+
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", RCON_PORT), timeout=2) as connection:
+                connection.settimeout(3)
+                send_packet(connection, 1, 3, RCON_PASSWORD)
+                request_id, _packet_type, _body = receive_packet(connection)
+                if request_id == -1:
+                    raise PermissionError("RCON authentication was rejected")
+                if request_id != 1:
+                    raise ConnectionError(f"Unexpected RCON auth response id: {request_id}")
+
+                send_packet(connection, 2, 2, "stop")
+                response_id, _packet_type, response_body = receive_packet(connection)
+                if response_id != 2:
+                    raise ConnectionError(f"Unexpected RCON command response id: {response_id}")
+                print(f"RCON stop command accepted: {response_body}", flush=True)
+                return
+        except (OSError, ConnectionError, PermissionError) as error:
+            last_error = error
+            time.sleep(1)
+
+    raise TimeoutError(f"RCON did not become available: {last_error}")
 
 
 def main() -> int:
     # ModDevGradle's default server run directory is normally "run".
-    # Seed common run-directory locations so the test never waits for an
-    # interactive EULA prompt regardless of a future run-directory change.
-    for directory in (
+    # Seed likely run directories with EULA and RCON settings.
+    run_directories = (
         ROOT / "run",
         ROOT / "run" / "server",
         ROOT / "runs",
         ROOT / "runs" / "server",
         ROOT,
-    ):
+    )
+    for directory in run_directories:
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "eula.txt").write_text(
             "# Accepted automatically for the disposable CI test server.\neula=true\n",
+            encoding="utf-8",
+        )
+        (directory / "server.properties").write_text(
+            "enable-rcon=true\n"
+            f"rcon.password={RCON_PASSWORD}\n"
+            f"rcon.port={RCON_PORT}\n"
+            "broadcast-rcon-to-ops=false\n"
+            "server-port=25565\n"
+            "online-mode=false\n",
             encoding="utf-8",
         )
 
@@ -43,7 +109,7 @@ def main() -> int:
     process = subprocess.Popen(
         command,
         cwd=ROOT,
-        stdin=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -60,8 +126,7 @@ def main() -> int:
             lines.put(output_line)
         lines.put(None)
 
-    reader = threading.Thread(target=read_output, daemon=True)
-    reader.start()
+    threading.Thread(target=read_output, daemon=True).start()
 
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
     ready = False
@@ -97,15 +162,13 @@ def main() -> int:
                 )
             return 1
 
-        print("Dedicated server reached the ready state; sending stop command.", flush=True)
-        assert process.stdin is not None
-        process.stdin.write("stop\n")
-        process.stdin.flush()
+        print("Dedicated server reached the ready state; stopping it via RCON.", flush=True)
+        stop_via_rcon()
 
         try:
             exit_code = process.wait(timeout=SHUTDOWN_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
-            print("Server did not stop cleanly after the stop command.", file=sys.stderr)
+            print("Server did not shut down after the RCON stop command.", file=sys.stderr)
             return 1
 
         if exit_code != 0:
