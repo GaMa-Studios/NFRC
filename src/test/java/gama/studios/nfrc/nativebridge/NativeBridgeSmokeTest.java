@@ -25,6 +25,7 @@ public final class NativeBridgeSmokeTest {
             );
         }
 
+        testBatchGeometryBridge();
         System.out.println("NFRC JNI smoke test passed; native available=" + actualAvailable);
     }
 }
