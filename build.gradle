@@ -60,8 +60,6 @@ sourceSets.main.resources.srcDir('src/generated/resources')
 // the NFRC @Mod entrypoint is no longer discovered.
 sourceSets {
     transformer {
-        java.srcDir 'src/transformer/java'
-        resources.srcDir 'src/transformer/resources'
         compileClasspath += sourceSets.main.compileClasspath
     }
     test {
