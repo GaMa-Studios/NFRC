@@ -35,8 +35,7 @@ public final class NfrcTransformationService implements ITransformationService {
     }
 
     @Override
-    @SuppressWarnings("rawtypes")
-    public List<ITransformer> transformers() {
+    public List<? extends ITransformer<?>> transformers() {
         return List.of();
     }
 }
