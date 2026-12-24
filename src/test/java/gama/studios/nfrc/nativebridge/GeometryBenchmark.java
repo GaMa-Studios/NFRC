@@ -8,7 +8,7 @@ import java.util.Random;
  * pass/fail performance threshold: CI hardware is not a stable benchmark host.
  */
 public final class GeometryBenchmark {
-    private static final int[] BATCH_SIZES = {1, 8, 32, 128, 512, 2048};
+    private static final int[] BATCH_SIZES = {1, 8, 32, 128, 512, 2048, 8192, 32768};
     private static final int SAMPLES = 3;
     private static final int TARGET_BOX_CHECKS_PER_SAMPLE = 250_000;
 
