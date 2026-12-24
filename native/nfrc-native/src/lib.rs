@@ -68,14 +68,15 @@ pub extern "system" fn Java_gama_studios_nfrc_nativebridge_NativeGeometry_native
             let _ = env.throw_new("java/lang/IllegalStateException", "Reentrant NFRC native geometry call on the same thread");
             return -1;
         };
+        let NativeScratch { packed_boxes, flags } = &mut *scratch;
         execute_aabb_batch(
             &mut env,
             &boxes,
             &query,
             &mut output,
             boxes_len,
-            &mut scratch.packed_boxes,
-            &mut scratch.flags,
+            packed_boxes,
+            flags,
         )
     })
 }
