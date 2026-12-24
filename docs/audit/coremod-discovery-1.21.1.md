@@ -35,7 +35,7 @@ Sources:
 
 Use a small ModLauncher ITransformationService provider registered in the NFRC mod JAR through META-INF/services/cpw.mods.modlauncher.api.ITransformationService. This service type is explicitly in TransformerDiscovererConstants.SERVICES, so it is eligible for both production mods-directory discovery and development classpath discovery. Keep the bootstrap class isolated from Minecraft/FML game classes and use only the ModLauncher/ASM API surface available to the SERVICE layer.
 
-A no-op service probe has now been added. It prints a unique marker from onLoad and initialize, and the server smoke test requires that marker before accepting server readiness. The service currently returns an empty transformer list; it does not modify bytecode.
+A no-op service probe has now been added. It prints a unique marker from onLoad and initialize, and the server smoke test requires that marker before accepting server readiness. The service currently returns an empty transformer list; it does not modify bytecode. CI run [51608539835](https://github.com/GaMa-Studios/NFRC/actions/runs/51608539835) passed on Ubuntu and Windows. Both dedicated-server jobs observed the discovery and initialization markers exactly once, then reached ready state and shut down cleanly.
 
 Remaining verification:
 1. Confirm the service is discovered exactly once on Linux and Windows dev-server launches.
