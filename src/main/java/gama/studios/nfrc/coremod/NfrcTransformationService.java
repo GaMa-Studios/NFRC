@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
@@ -59,6 +60,12 @@ public final class NfrcTransformationService implements ITransformationService {
         }
 
         private static void auditDamageMethods(ClassNode owner) {
+            for (FieldNode field : owner.fields) {
+                if (field.name.equals("damageContainers")) {
+                    System.out.println("[NFRC-DAMAGE-AUDIT] field=" + field.name + " descriptor=" + field.desc + " access=" + field.access);
+                }
+            }
+
             for (MethodNode method : owner.methods) {
                 if (!method.name.equals("hurt") && !method.name.equals("hurtServer")) {
                     continue;
@@ -79,6 +86,9 @@ public final class NfrcTransformationService implements ITransformationService {
                             && (call.name.equals("push") || call.name.equals("pop"))) {
                         System.out.println("[NFRC-DAMAGE-AUDIT] stack-call index=" + index
                                 + " owner=" + call.owner + " name=" + call.name + " descriptor=" + call.desc);
+                        if (call.name.equals("push")) {
+                            printInstructionWindow(instruction, 5, 5);
+                        }
                     }
                     index++;
                 }
