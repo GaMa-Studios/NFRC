@@ -55,6 +55,35 @@ def generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 sourceSets.main.resources.srcDir('src/generated/resources')
 
+// Keep the ModLauncher service in a companion JAR. If its service file is placed
+// in the main mod classpath, FML moves that whole dev classpath into SERVICE and
+// the NFRC @Mod entrypoint is no longer discovered.
+sourceSets {
+    transformer {
+        java.srcDir 'src/transformer/java'
+        resources.srcDir 'src/transformer/resources'
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+    test {
+        compileClasspath += sourceSets.transformer.output
+        runtimeClasspath += sourceSets.transformer.output
+    }
+}
+
+tasks.named('compileTestJava') {
+    dependsOn tasks.named('compileTransformerJava')
+}
+
+tasks.register('transformerJar', Jar) {
+    archiveBaseName = 'nfrc-transformer'
+    archiveVersion = project.version
+    from sourceSets.transformer.output
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('transformerJar')
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
@@ -69,7 +98,7 @@ def nativeLibraryFile = layout.projectDirectory.file(
 )
 
 dependencies {
-    // FML's Java CoreMod SPI; NeoForge supplies this at runtime.
+    // ModLauncher API and ASM are supplied by the NeoForge runtime.
     compileOnly 'net.neoforged.fancymodloader:loader:4.0.45'
     testImplementation 'net.neoforged.fancymodloader:loader:4.0.45'
     testImplementation 'org.slf4j:slf4j-api:2.0.16'
