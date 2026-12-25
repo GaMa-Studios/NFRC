@@ -149,7 +149,7 @@ tasks.register('serverLevelSpatialSnapshotSmokeTest') {
     group = 'verification'
     description = 'Verifies the opt-in ServerLevel spatial snapshot runtime test source.'
     doLast {
-        if (!file('src/test/java/gama/studios/nfrc/nativebridge/ServerLevelSpatialSnapshotRuntimeTest.java').isFile()) {
+        if (!file('src/main/java/gama/studios/nfrc/nativebridge/ServerLevelSpatialSnapshotProbe.java').isFile()) {
             throw new GradleException('ServerLevel spatial snapshot runtime test source is missing')
         }
     }
