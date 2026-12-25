@@ -1,0 +1,125 @@
+package gama.studios.nfrc.nativebridge;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Optional;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import org.slf4j.Logger;
+
+/**
+ * Owns one persistent native spatial index per loaded ServerLevel.
+ *
+ * <p>Level load/unload events define native resource lifetime. Snapshot refresh remains explicit:
+ * this manager does not schedule per-tick work or change gameplay behavior.</p>
+ */
+public final class ServerLevelSpatialIndexManager {
+    private record Entry(net.minecraft.server.level.ServerLevel level, ServerLevelSpatialIndex index) {}
+
+    private final Map<ResourceKey<Level>, Entry> indexes = new HashMap<>();
+    private final Logger logger;
+    private int levelUnloadClosed;
+
+    public ServerLevelSpatialIndexManager(Logger logger) {
+        this.logger = logger;
+    }
+
+    public void onLevelLoad(LevelEvent.Load event) {
+        if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        requireServerThread(level);
+
+        if (!NativeBridge.isAvailable()) {
+            logger.debug("Skipping native spatial index for {} because native execution is unavailable", level.dimension().location());
+            return;
+        }
+
+        ResourceKey<Level> key = level.dimension();
+        Entry current = indexes.get(key);
+        if (current != null && current.level() == level) return;
+        if (current != null) {
+            current.index().close();
+            indexes.remove(key);
+        }
+
+        ServerLevelSpatialIndex index = new ServerLevelSpatialIndex(level);
+        indexes.put(key, new Entry(level, index));
+        logger.debug("Created native spatial index for {}", key.location());
+    }
+
+    public void onLevelUnload(LevelEvent.Unload event) {
+        if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        requireServerThread(level);
+
+        ResourceKey<Level> key = level.dimension();
+        Entry current = indexes.get(key);
+        if (current == null || current.level() != level) return;
+
+        current.index().close();
+        indexes.remove(key);
+        levelUnloadClosed++;
+        logger.debug("Closed native spatial index for {}", key.location());
+    }
+
+    public void onServerStopping(ServerStoppingEvent event) {
+        int fallbackClosed = closeAll(event.getServer());
+        int remaining = levelCount(event.getServer());
+        logger.info("[NFRC-SPATIAL-MANAGER-SHUTDOWN] levelUnloadClosed={} fallbackClosed={} remaining={}",
+                levelUnloadClosed, fallbackClosed, remaining);
+        if (remaining != 0) {
+            throw new IllegalStateException("Native spatial indexes remain after server shutdown cleanup: " + remaining);
+        }
+    }
+
+    public Optional<ServerLevelSpatialIndex> indexFor(net.minecraft.server.level.ServerLevel level) {
+        requireServerThread(level);
+        Entry entry = indexes.get(level.dimension());
+        if (entry == null || entry.level() != level) return Optional.empty();
+        return Optional.of(entry.index());
+    }
+
+    public int levelCount(MinecraftServer server) {
+        requireServerThread(server);
+        int count = 0;
+        for (Entry entry : indexes.values()) {
+            if (entry.level().getServer() == server) count++;
+        }
+        return count;
+    }
+
+    /** Closes all indexes owned by this server, retaining entries whose native close failed. */
+    public int closeAll(MinecraftServer server) {
+        requireServerThread(server);
+        int closed = 0;
+        RuntimeException failure = null;
+        Iterator<Map.Entry<ResourceKey<Level>, Entry>> iterator = indexes.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<ResourceKey<Level>, Entry> mapEntry = iterator.next();
+            Entry entry = mapEntry.getValue();
+            if (entry.level().getServer() != server) continue;
+            try {
+                entry.index().close();
+                iterator.remove();
+                closed++;
+            } catch (RuntimeException exception) {
+                if (failure == null) failure = exception;
+                else failure.addSuppressed(exception);
+            }
+        }
+        if (failure != null) throw failure;
+        return closed;
+    }
+
+    private static void requireServerThread(net.minecraft.server.level.ServerLevel level) {
+        requireServerThread(level.getServer());
+    }
+
+    private static void requireServerThread(MinecraftServer server) {
+        if (!server.isSameThread()) {
+            throw new IllegalStateException("ServerLevel spatial index manager must be accessed on the server thread");
+        }
+    }
+}
