@@ -1,5 +1,8 @@
 package gama.studios.nfrc.nativebridge;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -12,10 +15,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
     public static void run(MinecraftServer server, ServerLevelSpatialIndexManager manager, Logger logger) {
         int expectedLevels = 0;
+        Set<ServerLevelSpatialIndex> uniqueIndexes = Collections.newSetFromMap(new IdentityHashMap<>());
         for (ServerLevel level : server.getAllLevels()) {
             expectedLevels++;
-            if (manager.indexFor(level).isEmpty()) {
-                throw new IllegalStateException("No native spatial index registered for loaded dimension " + level.dimension().location());
+            ServerLevelSpatialIndex index = manager.indexFor(level)
+                    .orElseThrow(() -> new IllegalStateException("No native spatial index registered for loaded dimension " + level.dimension().location()));
+            if (!uniqueIndexes.add(index)) {
+                throw new IllegalStateException("Two dimensions share the same ServerLevel spatial index instance");
             }
         }
         if (manager.levelCount(server) != expectedLevels) {
