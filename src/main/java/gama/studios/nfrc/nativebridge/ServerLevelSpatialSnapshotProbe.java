@@ -20,7 +20,7 @@ public final class ServerLevelSpatialSnapshotProbe {
 
         ServerLevelSpatialIndex index = null;
         try {
-            BlockPos initialPosition = new BlockPos(0, 64, 0);
+            BlockPos initialPosition = level.getSharedSpawnPos();
             level.getChunkAt(initialPosition);
             zombie.setPos(initialPosition.getX() + 0.5, initialPosition.getY(), initialPosition.getZ() + 0.5);
             if (!level.addFreshEntity(zombie)) {
@@ -28,6 +28,15 @@ public final class ServerLevelSpatialSnapshotProbe {
             }
             UUID uuid = zombie.getUUID();
             AABB originalBox = zombie.getBoundingBox();
+            int visibleEntityCount = 0;
+            boolean visibleBeforeCapture = false;
+            for (var loadedEntity : level.getAllEntities()) {
+                visibleEntityCount++;
+                if (loadedEntity.getUUID().equals(uuid)) visibleBeforeCapture = true;
+            }
+            if (!visibleBeforeCapture) {
+                throw new IllegalStateException("Test entity is absent from ServerLevel.getAllEntities() immediately after add; visibleEntities=" + visibleEntityCount);
+            }
 
             index = new ServerLevelSpatialIndex(level);
             long firstGeneration = index.generation();
@@ -55,7 +64,9 @@ public final class ServerLevelSpatialSnapshotProbe {
                 throw new IllegalStateException("ServerLevel snapshot adapter accepted off-thread access");
             }
 
-            BlockPos movedPosition = new BlockPos(16, 64, 16);
+            int localX = initialPosition.getX() & 15;
+            int moveDeltaX = localX < 8 ? 2 : -2;
+            BlockPos movedPosition = initialPosition.offset(moveDeltaX, 0, 0);
             level.getChunkAt(movedPosition);
             zombie.setPos(movedPosition.getX() + 0.5, movedPosition.getY(), movedPosition.getZ() + 0.5);
             AABB movedBox = zombie.getBoundingBox();
