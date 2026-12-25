@@ -3,6 +3,7 @@ package gama.studios.nfrc.nativebridge;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
@@ -19,7 +20,9 @@ public final class ServerLevelSpatialSnapshotProbe {
 
         ServerLevelSpatialIndex index = null;
         try {
-            zombie.setPos(1000.0, 200.0, 1000.0);
+            BlockPos initialPosition = new BlockPos(0, 200, 0);
+            level.getChunkAt(initialPosition);
+            zombie.setPos(initialPosition.getX() + 0.5, initialPosition.getY(), initialPosition.getZ() + 0.5);
             if (!level.addFreshEntity(zombie)) {
                 throw new IllegalStateException("Could not add spatial snapshot test Zombie");
             }
@@ -52,7 +55,9 @@ public final class ServerLevelSpatialSnapshotProbe {
                 throw new IllegalStateException("ServerLevel snapshot adapter accepted off-thread access");
             }
 
-            zombie.setPos(2000.0, 200.0, 2000.0);
+            BlockPos movedPosition = new BlockPos(16, 200, 16);
+            level.getChunkAt(movedPosition);
+            zombie.setPos(movedPosition.getX() + 0.5, movedPosition.getY(), movedPosition.getZ() + 0.5);
             AABB movedBox = zombie.getBoundingBox();
             index.refresh();
             if (index.generation() != firstGeneration + 1) {
