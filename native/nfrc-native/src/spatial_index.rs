@@ -106,7 +106,7 @@ mod tests {
     }
     #[test] fn stable_order_and_touching_faces() {
         let mut e=Vec::new();add(&mut e,[0.0;3],[1.0;3]);add(&mut e,[1.0,0.0,0.0],[2.0,1.0,1.0]);
-        let mut q=Vec::new();add(&mut q,[-1.0;3],[2.0;3]);
+        let mut q=Vec::new();add(&mut q,[-1.0;3],[1.0,2.0,2.0]);
         assert_eq!(SpatialIndex::build(&e).unwrap().query_batch(&q).unwrap(),vec![(0,0)]);
     }
     #[test] fn rejects_bad_data() {
