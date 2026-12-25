@@ -250,7 +250,7 @@ def main() -> int:
             if line is None:
                 break
             print(line, end="", flush=True)
-            if "[NFRC-SPATIAL-MANAGER-SHUTDOWN]" in line and "remaining=0" in line:
+            if "[NFRC-SPATIAL-MANAGER-SHUTDOWN]" in line and "remaining=0" in line and "levelUnloadClosed=" in line and "levelUnloadClosed=0" not in line:
                 saw_spatial_manager_shutdown = True
 
         try:
