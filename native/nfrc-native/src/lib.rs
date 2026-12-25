@@ -1,9 +1,10 @@
 use jni::objects::{JClass,JDoubleArray,JLongArray};
-use jni::sys::{jdouble,jint,jlong,jlongArray};
+use jni::sys::{jdouble,jint,jlong,jlongArray,jboolean,JNI_FALSE,JNI_TRUE};
 use jni::JNIEnv;
 use std::cell::RefCell;
 pub mod geometry;
 pub mod spatial_index;
+mod spatial_registry;
 const ABI:jint=1;
 #[derive(Default)] struct Scratch{boxes:Vec<f64>,flags:Vec<jni::sys::jboolean>}
 thread_local!{static SCRATCH:RefCell<Scratch>=RefCell::new(Scratch::default());}
@@ -42,6 +43,95 @@ pub extern "system" fn Java_gama_studios_nfrc_nativebridge_SpatialIndexSnapshot_
  let array:JLongArray=match env.new_long_array(encoded.len() as jint){Ok(v)=>v,Err(_)=>return std::ptr::null_mut()};
  if env.set_long_array_region(&array,0,&encoded).is_err(){return std::ptr::null_mut();}
  array.into_raw()
+}
+
+fn read_aabbs(env: &mut JNIEnv, values: &JDoubleArray, label: &str) -> Result<Vec<f64>, ()> {
+    let len = env.get_array_length(values).map_err(|_| ())? as usize;
+    if len % 6 != 0 {
+        let _ = env.throw_new("java/lang/IllegalArgumentException", format!("{label} must contain packed AABBs"));
+        return Err(());
+    }
+    let mut data = vec![0.0; len];
+    env.get_double_array_region(values, 0, &mut data).map_err(|_| ())?;
+    Ok(data)
+}
+
+fn throw_registry_error(env: &mut JNIEnv, error: spatial_registry::RegistryError) {
+    let (class, message) = match error {
+        spatial_registry::RegistryError::InvalidHandle =>
+            ("java/lang/IllegalStateException", "Unknown or closed native spatial-index handle"),
+        spatial_registry::RegistryError::HandleSpaceExhausted =>
+            ("java/lang/IllegalStateException", "Native spatial-index handle space exhausted"),
+        spatial_registry::RegistryError::Poisoned =>
+            ("java/lang/IllegalStateException", "Native spatial-index registry is unavailable"),
+        spatial_registry::RegistryError::Index(_) =>
+            ("java/lang/IllegalArgumentException", "Invalid spatial-index AABB data"),
+    };
+    let _ = env.throw_new(class, message);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_PersistentSpatialIndex_nativeCreate(
+    mut env: JNIEnv, _class: JClass, bounds: JDoubleArray
+) -> jlong {
+    let data = match read_aabbs(&mut env, &bounds, "Snapshot") { Ok(v) => v, Err(_) => return 0 };
+    match spatial_registry::create(&data) {
+        Ok(handle) => handle as jlong,
+        Err(error) => { throw_registry_error(&mut env, error); 0 }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_PersistentSpatialIndex_nativeReplace(
+    mut env: JNIEnv, _class: JClass, handle: jlong, bounds: JDoubleArray
+) -> jboolean {
+    if handle <= 0 {
+        let _ = env.throw_new("java/lang/IllegalStateException", "Invalid native spatial-index handle");
+        return JNI_FALSE;
+    }
+    let data = match read_aabbs(&mut env, &bounds, "Replacement snapshot") { Ok(v) => v, Err(_) => return JNI_FALSE };
+    match spatial_registry::replace(handle as u64, &data) {
+        Ok(()) => JNI_TRUE,
+        Err(error) => { throw_registry_error(&mut env, error); JNI_FALSE }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_PersistentSpatialIndex_nativeQuery(
+    mut env: JNIEnv, _class: JClass, handle: jlong, queries: JDoubleArray
+) -> jlongArray {
+    if handle <= 0 {
+        let _ = env.throw_new("java/lang/IllegalStateException", "Invalid native spatial-index handle");
+        return std::ptr::null_mut();
+    }
+    let data = match read_aabbs(&mut env, &queries, "Query batch") { Ok(v) => v, Err(_) => return std::ptr::null_mut() };
+    let pairs = match spatial_registry::query(handle as u64, &data) {
+        Ok(v) => v,
+        Err(error) => { throw_registry_error(&mut env, error); return std::ptr::null_mut(); }
+    };
+    let encoded: Vec<jlong> = pairs.into_iter()
+        .map(|(query, entry)| (((query as u64) << 32) | entry as u64) as jlong)
+        .collect();
+    let array = match env.new_long_array(encoded.len() as jint) {
+        Ok(v) => v,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if env.set_long_array_region(&array, 0, &encoded).is_err() { return std::ptr::null_mut(); }
+    array.into_raw()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_PersistentSpatialIndex_nativeDestroy(
+    mut env: JNIEnv, _class: JClass, handle: jlong
+) -> jboolean {
+    if handle <= 0 {
+        let _ = env.throw_new("java/lang/IllegalStateException", "Invalid native spatial-index handle");
+        return JNI_FALSE;
+    }
+    match spatial_registry::destroy(handle as u64) {
+        Ok(_) => JNI_TRUE,
+        Err(error) => { throw_registry_error(&mut env, error); JNI_FALSE }
+    }
 }
 
 #[cfg(test)]mod tests{#[test]fn abi_version_is_positive(){assert!(super::ABI>0);}}

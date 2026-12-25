@@ -1,30 +1,44 @@
-# Batched Rust spatial index
+# Rust spatial index
 
-An immutable Java-owned packed AABB snapshot is transferred in one JNI call with a batch of query AABBs. Rust builds a uniform grid, performs exact AABB tests, and returns compact (queryIndex, snapshotIndex) pairs. No Minecraft objects or mutable world state cross JNI.
+The experimental batch API builds an index for every JNI call. The persistent API
+adds explicit native ownership while keeping the Java side authoritative.
 
-- Grid cell size: 16 world units.
-- AABBs spanning more than 4096 cells go into an oversized side list.
-- Queries spanning more than 4096 cells use a complete scan to avoid missing candidates.
-- Candidate indices are sorted and deduplicated; output is deterministic.
-- Touching faces alone are not intersections.
-- Invalid, non-finite, inverted, malformed, or out-of-range inputs are rejected.
+## Persistent lifecycle
 
-The first JNI version rebuilds the index on each call intentionally. It measures transfer + index construction + query + result transfer and avoids introducing native pointer handles/lifetime hazards before a baseline exists. Java remains the compatibility/reference path. No gameplay hook or automatic native selection is enabled.
+- \`PersistentSpatialIndex\` owns an opaque native handle and implements
+  \`AutoCloseable\`. Callers must close it deterministically; there is no raw pointer
+  exposed to Java and no Cleaner-based ownership.
+- Rust allocates monotonically increasing positive handles and never reuses them.
+  Exhaustion fails closed rather than wrapping and creating an ABA collision.
+- A process-wide registry maps handles to \`Arc<SpatialIndex>\`. The registry mutex
+  is held only to find, publish, or remove an entry.
+- Queries clone the \`Arc\` under the registry lock, release the lock, then run against
+  the immutable index. Multiple query threads can run concurrently.
+- Snapshot replacement builds the complete new index before publishing it. Existing
+  queries retain the old \`Arc\`; later queries observe the replacement.
+- Destroy removes the handle. In-flight queries remain safe until their cloned
+  \`Arc\` is dropped. Repeated/stale destruction and stale queries return errors;
+  native memory is reclaimed when the final in-flight reference is released.
+- The Java wrapper uses a read/write lifecycle lock: concurrent queries are allowed,
+  while replace/close are exclusive. \`close()\` is idempotent.
 
+## Update strategy
 
-## Cross-platform CI validation
+The first persistent version intentionally uses batched full-snapshot replacement.
+Incremental per-entity cell mutation is deferred until representative measurements
+show that it beats rebuild-and-swap without compromising correctness. The Java API
+accepts a complete immutable snapshot, not Minecraft objects. It is not connected
+to \`ServerLevel\` or gameplay.
 
-Workflow [51734016495](https://github.com/GaMa-Studios/NFRC/actions/runs/51734016495) passed on Ubuntu and Windows. It includes NeoForge build, damage-transformer tests, Rust unit tests, native build, JNI loading, existing geometry benchmark, spatial-index differential smoke test, Java compatibility fallback, and dedicated-server startup/shutdown.
+## Validation
 
-The spatial smoke test compared exact ordered pair arrays for 12,000 entities and 384 queries. Both platforms reported 4 matching pairs, verified defensive copying of the Java snapshot, and exercised oversized-box/query fallback.
+The Rust registry tests cover create/query/replace/destroy, stale handles, invalid
+replacement preservation, and concurrent readers. The Java/JNI smoke test covers
+parallel queries, replacement, failed replacement, idempotent close, and stale
+handle rejection. CI runs on Linux and Windows.
 
-Informational end-to-end timing for that sparse workload:
-
-| Platform | Java brute-force reference | Rust JNI (snapshot transfer + index build + query + result transfer) | Relative result |
-|---|---:|---:|---:|
-| Ubuntu Linux | 13.08 ms | 3.40 ms | 3.85x faster |
-| Windows Server 2025 | 11.90 ms | 5.24 ms | 2.27x faster |
-
-These numbers are shared-runner observations, not stable production benchmarks. The Java reference is a brute-force scan and allocates boxed result pairs; the Rust path uses a spatial grid. This compares algorithms plus runtime overhead, not Rust versus Java for identical algorithms. Only four pairs were returned in this sparse fixture. Dense workloads, different entity/query distributions, repeated queries against one retained index, allocation pressure, and real server snapshots still need evaluation.
-
-No gameplay subsystem uses this index. Java remains authoritative, and the native API remains explicitly experimental.
+The persistent benchmark is intentionally added separately from the original
+rebuild-per-call benchmark. Performance claims require repeated-query workloads,
+sparse and dense distributions, snapshot rebuild costs, and realistic server-side
+snapshot transfer costs. This API remains experimental and is not enabled for
+gameplay.
