@@ -36,29 +36,27 @@ public final class ServerLevelSpatialIndex implements AutoCloseable {
         requireServerThread();
         ensureOpen();
 
-        List<Integer> ids = new ArrayList<>();
-        List<UUID> uuids = new ArrayList<>();
-        List<Double> packed = new ArrayList<>();
+        List<Entity> entities = new ArrayList<>();
         for (Entity entity : level.getAllEntities()) {
             if (entity == null || entity.isRemoved() || entity.level() != level) continue;
-            AABB box = entity.getBoundingBox();
-            ids.add(entity.getId());
-            uuids.add(entity.getUUID());
-            packed.add(box.minX);
-            packed.add(box.minY);
-            packed.add(box.minZ);
-            packed.add(box.maxX);
-            packed.add(box.maxY);
-            packed.add(box.maxZ);
+            entities.add(entity);
         }
 
-        double[] bounds = new double[packed.size()];
-        for (int i = 0; i < packed.size(); i++) bounds[i] = packed.get(i);
-        int[] nextIds = new int[ids.size()];
-        UUID[] nextUuids = new UUID[uuids.size()];
-        for (int i = 0; i < ids.size(); i++) {
-            nextIds[i] = ids.get(i);
-            nextUuids[i] = uuids.get(i);
+        double[] bounds = new double[entities.size() * 6];
+        int[] nextIds = new int[entities.size()];
+        UUID[] nextUuids = new UUID[entities.size()];
+        for (int i = 0; i < entities.size(); i++) {
+            Entity entity = entities.get(i);
+            AABB box = entity.getBoundingBox();
+            int offset = i * 6;
+            bounds[offset] = box.minX;
+            bounds[offset + 1] = box.minY;
+            bounds[offset + 2] = box.minZ;
+            bounds[offset + 3] = box.maxX;
+            bounds[offset + 4] = box.maxY;
+            bounds[offset + 5] = box.maxZ;
+            nextIds[i] = entity.getId();
+            nextUuids[i] = entity.getUUID();
         }
 
         if (nativeIndex == null) {
