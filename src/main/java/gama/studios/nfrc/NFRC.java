@@ -1,7 +1,7 @@
 package gama.studios.nfrc;
 
 import gama.studios.nfrc.nativebridge.NativeBridge;
-import gama.studios.nfrc.nativebridge.ServerLevelSpatialSnapshotRuntimeTest;
+import gama.studios.nfrc.nativebridge.ServerLevelSpatialSnapshotProbe;
 import java.lang.reflect.Field;
 import java.util.Stack;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -44,7 +44,7 @@ public final class NFRC {
     }
 
     private void runServerLevelSpatialSnapshotTest(ServerStartedEvent event) {
-        ServerLevelSpatialSnapshotRuntimeTest.run(event.getServer().overworld(), LOGGER);
+        ServerLevelSpatialSnapshotProbe.run(event.getServer().overworld(), LOGGER);
     }
 
     private void throwOnceForRuntimeTest(LivingIncomingDamageEvent event) {
