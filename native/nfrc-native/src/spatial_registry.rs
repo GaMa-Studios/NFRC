@@ -19,7 +19,7 @@ pub enum RegistryError {
 }
 
 impl From<SpatialIndexError> for RegistryError {
-    fn from(value: SpatialIndexError) -> Self { Self::Index(value) }
+    fn from(_value: SpatialIndexError) -> Self { Self::Index }
 }
 
 /// Builds the index before taking the registry lock. The returned handle is opaque,
