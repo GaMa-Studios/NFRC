@@ -119,6 +119,7 @@ def main() -> int:
 
     environment = os.environ.copy()
     environment["NFRC_TEST_DAMAGE"] = "1"
+    environment["NFRC_TEST_SPATIAL"] = "1"
 
     process = subprocess.Popen(
         command,
@@ -153,10 +154,11 @@ def main() -> int:
     saw_damage_fix_applied = False
     saw_damage_runtime_test = False
     saw_damage_fix_skipped = False
+    saw_serverlevel_spatial_test = False
 
     try:
         while time.monotonic() < deadline:
-            if ready and saw_damage_runtime_test:
+            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test:
                 break
             if runtime_test_deadline is not None and time.monotonic() >= runtime_test_deadline:
                 break
@@ -182,6 +184,8 @@ def main() -> int:
                 saw_damage_runtime_test = True
             if "[NFRC-DAMAGE-FIX-SKIPPED]" in line:
                 saw_damage_fix_skipped = True
+            if "[NFRC-SERVERLEVEL-SPATIAL-TEST] capture=true moveRefresh=true removalRefresh=true" in line:
+                saw_serverlevel_spatial_test = True
 
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
@@ -216,8 +220,11 @@ def main() -> int:
         if not saw_damage_runtime_test:
             print("NFRC cancelled-damage runtime regression test did not report an empty stack.", file=sys.stderr)
             return 1
+        if not saw_serverlevel_spatial_test:
+            print("NFRC ServerLevel spatial snapshot lifecycle test did not complete.", file=sys.stderr)
+            return 1
 
-        print("Dedicated server reached the ready state; bytecode fix and cancelled-damage runtime regression passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; bytecode fix, damage regression, and ServerLevel spatial snapshot lifecycle tests passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         try:
