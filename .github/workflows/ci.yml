@@ -42,7 +42,7 @@ jobs:
         run: gradle nativeSmokeTest --no-daemon
       - name: Benchmark Java versus Rust JNI geometry
         run: gradle geometryBenchmark --no-daemon
-      - name: Test Java compatibility fallback
+      - name: Test batched Rust spatial index\n        run: gradle spatialIndexSmokeTest --no-daemon\n      - name: Test Java compatibility fallback
         run: gradle compatibilitySmokeTest --no-daemon
       - name: Test dedicated server startup and shutdown
         run: python scripts/server_smoke.py

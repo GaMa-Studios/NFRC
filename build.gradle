@@ -117,6 +117,20 @@ tasks.register('nativeSmokeTest', JavaExec) {
     }
 }
 
+tasks.register('spatialIndexSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Differentially tests the batched Rust spatial index against the Java reference.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.SpatialIndexSmokeTest'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
+
 tasks.register('compatibilitySmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that NFRC starts in compatibility mode when native loading is disabled.'
