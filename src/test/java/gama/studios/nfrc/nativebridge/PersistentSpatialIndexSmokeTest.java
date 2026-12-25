@@ -70,6 +70,68 @@ public final class PersistentSpatialIndexSmokeTest {
 
         System.out.println("NFRC_PERSISTENT_SPATIAL_INDEX_SMOKE concurrentQueries=true replacement=true "
                 + "invalidReplacementPreserved=true closeIdempotent=true staleHandleRejected=true");
+        benchmarkWorkloads();
+    }
+
+    private static void benchmarkWorkloads() {
+        java.util.Random random = new java.util.Random(0x4e465243L);
+        benchmark("sparse", boxes(random, 12_000, 2048.0, 3.0),
+                boxes(random, 384, 256.0, 48.0));
+        benchmark("dense", boxes(random, 12_000, 96.0, 12.0),
+                boxes(random, 384, 32.0, 48.0));
+    }
+
+    private static void benchmark(String label, double[] entities, double[] queries) {
+        SpatialIndexSnapshot rebuildSnapshot = new SpatialIndexSnapshot(entities);
+        long[] expected = rebuildSnapshot.queryJava(queries);
+        long buildStart = System.nanoTime();
+        PersistentSpatialIndex persistent = new PersistentSpatialIndex(entities);
+        long buildNanos = System.nanoTime() - buildStart;
+        try {
+            assertPairs(expected, persistent.query(queries), label + " persistent result");
+            for (int i = 0; i < 2; i++) {
+                persistent.query(queries);
+                rebuildSnapshot.queryNativeExperimental(queries);
+            }
+            int iterations = 5;
+            long persistentStart = System.nanoTime();
+            long persistentChecksum = 0;
+            for (int i = 0; i < iterations; i++) {
+                persistentChecksum += persistent.query(queries).length;
+            }
+            long persistentNanos = System.nanoTime() - persistentStart;
+            long rebuildStart = System.nanoTime();
+            long rebuildChecksum = 0;
+            for (int i = 0; i < iterations; i++) {
+                rebuildChecksum += rebuildSnapshot.queryNativeExperimental(queries).length;
+            }
+            long rebuildNanos = System.nanoTime() - rebuildStart;
+            if (persistentChecksum != rebuildChecksum
+                    || persistentChecksum != (long) expected.length * iterations) {
+                throw new AssertionError(label + " persistent/rebuild checksum mismatch");
+            }
+            System.out.printf(java.util.Locale.ROOT,
+                    "NFRC_PERSISTENT_SPATIAL_INDEX_BENCHMARK workload=%s entities=%d queries=%d pairs=%d "
+                            + "build_ms=%.3f persistent_query_ms=%.3f rebuild_jni_ms=%.3f rebuild_over_persistent=%.3f%n",
+                    label, entities.length / 6, queries.length / 6, expected.length,
+                    buildNanos / 1_000_000.0, persistentNanos / 1_000_000.0,
+                    rebuildNanos / 1_000_000.0, (double) rebuildNanos / persistentNanos);
+        } finally {
+            persistent.close();
+        }
+    }
+
+    private static double[] boxes(java.util.Random random, int count, double extent, double size) {
+        double[] result = new double[count * 6];
+        for (int i = 0; i < count; i++) {
+            int o = i * 6;
+            double x = random.nextDouble() * extent * 2 - extent;
+            double y = random.nextDouble() * extent * 2 - extent;
+            double z = random.nextDouble() * extent * 2 - extent;
+            result[o] = x; result[o + 1] = y; result[o + 2] = z;
+            result[o + 3] = x + size; result[o + 4] = y + size; result[o + 5] = z + size;
+        }
+        return result;
     }
 
     private static void concurrentQueries(PersistentSpatialIndex index, double[] queries, long[] expected)
