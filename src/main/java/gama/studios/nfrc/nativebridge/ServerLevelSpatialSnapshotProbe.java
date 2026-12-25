@@ -2,6 +2,7 @@ package gama.studios.nfrc.nativebridge;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
@@ -30,6 +31,26 @@ public final class ServerLevelSpatialSnapshotProbe {
             if (!contains(index.query(List.of(originalBox)), uuid)) {
                 throw new IllegalStateException("Initial ServerLevel snapshot omitted the test entity");
             }
+            ServerLevelSpatialIndex activeIndex = index;
+            boolean offThreadQueryRejected = CompletableFuture.supplyAsync(() -> {
+                try {
+                    activeIndex.entityCount();
+                    return false;
+                } catch (IllegalStateException expected) {
+                    return true;
+                }
+            }).join();
+            boolean offThreadRefreshRejected = CompletableFuture.supplyAsync(() -> {
+                try {
+                    activeIndex.refresh();
+                    return false;
+                } catch (IllegalStateException expected) {
+                    return true;
+                }
+            }).join();
+            if (!offThreadQueryRejected || !offThreadRefreshRejected) {
+                throw new IllegalStateException("ServerLevel snapshot adapter accepted off-thread access");
+            }
 
             zombie.setPos(2000.0, 200.0, 2000.0);
             AABB movedBox = zombie.getBoundingBox();
@@ -50,7 +71,7 @@ public final class ServerLevelSpatialSnapshotProbe {
                 throw new IllegalStateException("Removed entity remained in the refreshed snapshot");
             }
 
-            logger.info("[NFRC-SERVERLEVEL-SPATIAL-TEST] capture=true moveRefresh=true removalRefresh=true generations={} entities={}",
+            logger.info("[NFRC-SERVERLEVEL-SPATIAL-TEST] capture=true moveRefresh=true removalRefresh=true offThreadQueryRejected=true offThreadRefreshRejected=true generations={} entities={}",
                     index.generation(), index.entityCount());
         } finally {
             if (index != null) index.close();
