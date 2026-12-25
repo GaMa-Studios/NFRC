@@ -1,0 +1,53 @@
+# ServerLevel spatial snapshots
+
+## Purpose
+
+\`ServerLevelSpatialIndex\` is an experimental, read-only adapter between one Minecraft 1.21.1 \`ServerLevel\` and the persistent Rust broad-phase index. It is not wired into AI, collision, targeting, pathfinding, or any gameplay decision.
+
+Java remains authoritative. The adapter reads entities on the owning server thread, packs their axis-aligned bounding boxes into primitive arrays, and crosses JNI once per full snapshot replacement or query batch. No Minecraft object, entity reference, or mutable world state is passed to Rust.
+
+## Snapshot ownership
+
+- One adapter belongs to exactly one \`ServerLevel\` (one dimension instance).
+- \`refresh()\` captures the level's currently loaded, non-removed entities and replaces the entire native snapshot.
+- Entity identity is stored on the Java side as parallel arrays of runtime entity IDs and UUIDs. Native results contain snapshot indices, not Minecraft IDs.
+- UUID is the stable identity used by callers to distinguish an entity from a later entity that reuses the same runtime ID.
+- The monotonically increasing generation changes only after a successful replacement.
+- A failed native replacement leaves the prior Java mapping and native snapshot intact.
+- \`close()\` destroys the native handle and clears Java mappings. It is idempotent; access after close is rejected.
+
+The adapter intentionally performs a full snapshot replacement. It does not claim incremental add/remove tracking and does not infer entity lifecycle from events.
+
+## Threading contract
+
+All adapter methods that inspect the level or access the snapshot (\`refresh\`, \`query\`, \`generation\`, \`entityCount\`, \`close\`) require the Minecraft server thread. This keeps the capture boundary consistent with the server's authoritative entity state.
+
+Rust owns immutable spatial snapshots behind opaque handles. It may execute its internal query work without touching Minecraft. Query results return to Java and are mapped against the exact generation's Java-side arrays. The current adapter does not expose an API for off-thread callers.
+
+## Query semantics
+
+\`query(List<AABB>)\` packs all query boxes into one JNI call. Results are broad-phase AABB intersections from the snapshot captured by the most recent successful refresh. A candidate is a snapshot identity, not a live entity reference and not a guarantee that gameplay-specific filters (team, spectator state, visibility, collision rules, entity type, or mod hooks) have passed.
+
+Callers must refresh at a deliberate server-thread boundary before using results that need to represent current positions. They must resolve UUIDs against the owning level and re-check relevant entity state before applying any gameplay effect.
+
+## Current verification scope
+
+The opt-in dedicated-server probe exercises:
+
+1. Adding a test entity in an explicitly loaded chunk and capturing it.
+2. Querying its initial AABB.
+3. Rejecting query and refresh calls from a worker thread.
+4. Moving the entity into another explicitly loaded chunk and verifying the old/new AABB results after refresh.
+5. Removing the entity, refreshing, and verifying it no longer appears.
+6. Closing the native index.
+
+The probe runs only when \`NFRC_TEST_SPATIAL=1\` is set. It is not enabled in normal production sessions.
+
+## Known limitations and next verification
+
+- No automatic hook currently refreshes or closes snapshots when chunks or dimensions load/unload.
+- The adapter captures the entities returned by \`ServerLevel.getAllEntities()\` at refresh time; it does not index unloaded entities.
+- No incremental update path, per-tick scheduling, gameplay integration, or performance claim exists.
+- Runtime verification still needs to cover chunk unload/reload, dimension transitions, entity removal/re-addition, passenger/part entities, and server shutdown/resource cleanup.
+- Snapshot generation and UUID mapping must remain paired. Never retain a snapshot index across a successful refresh.
+- A caller must not treat a stale candidate as permission to mutate an entity without re-resolving it on the server thread.
