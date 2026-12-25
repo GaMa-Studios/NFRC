@@ -22,13 +22,16 @@ public final class ServerLevelSpatialIndexManager {
 
     private final Map<ResourceKey<Level>, Entry> indexes = new HashMap<>();
     private final Logger logger;
+    private final boolean enabled;
     private int levelUnloadClosed;
 
-    public ServerLevelSpatialIndexManager(Logger logger) {
+    public ServerLevelSpatialIndexManager(Logger logger, boolean enabled) {
         this.logger = logger;
+        this.enabled = enabled;
     }
 
     public void onLevelLoad(LevelEvent.Load event) {
+        if (!enabled) return;
         if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
         requireServerThread(level);
 
@@ -51,6 +54,7 @@ public final class ServerLevelSpatialIndexManager {
     }
 
     public void onLevelUnload(LevelEvent.Unload event) {
+        if (!enabled) return;
         if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
         requireServerThread(level);
 
@@ -65,6 +69,7 @@ public final class ServerLevelSpatialIndexManager {
     }
 
     public void onServerStopping(ServerStoppingEvent event) {
+        if (!enabled) return;
         int fallbackClosed = closeAll(event.getServer());
         int remaining = levelCount(event.getServer());
         logger.info("[NFRC-SPATIAL-MANAGER-SHUTDOWN] levelUnloadClosed={} fallbackClosed={} remaining={}",
