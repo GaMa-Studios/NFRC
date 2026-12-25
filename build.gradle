@@ -145,6 +145,16 @@ tasks.register('persistentSpatialIndexSmokeTest', JavaExec) {
     }
 }
 
+tasks.register('serverLevelSpatialSnapshotSmokeTest') {
+    group = 'verification'
+    description = 'Verifies the opt-in ServerLevel spatial snapshot runtime test source.'
+    doLast {
+        if (!file('src/test/java/gama/studios/nfrc/nativebridge/ServerLevelSpatialSnapshotRuntimeTest.java').isFile()) {
+            throw new GradleException('ServerLevel spatial snapshot runtime test source is missing')
+        }
+    }
+}
+
 tasks.register('compatibilitySmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that NFRC starts in compatibility mode when native loading is disabled.'
