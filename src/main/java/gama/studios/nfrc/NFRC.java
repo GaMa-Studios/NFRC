@@ -2,6 +2,8 @@ package gama.studios.nfrc;
 
 import gama.studios.nfrc.nativebridge.NativeBridge;
 import gama.studios.nfrc.nativebridge.ServerLevelSpatialSnapshotProbe;
+import gama.studios.nfrc.nativebridge.ServerLevelSpatialIndexManager;
+import gama.studios.nfrc.nativebridge.ServerLevelSpatialIndexManagerProbe;
 import java.lang.reflect.Field;
 import java.util.Stack;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,6 +25,7 @@ public final class NFRC {
 
     private static final int DAMAGE_CANCEL_TEST_HITS = 128;
     private final AtomicInteger cancelledTestHits = new AtomicInteger();
+    private final ServerLevelSpatialIndexManager spatialIndexManager;
     private volatile LivingEntity damageTestEntity;
     private boolean nestedDamageTriggered;
     private volatile boolean throwDamageOnce;
@@ -30,6 +33,16 @@ public final class NFRC {
     public NFRC() {
         NativeBridge.initialize(LOGGER);
         LOGGER.info("NFRC initialized. Native execution available: {}", NativeBridge.isAvailable());
+
+        boolean spatialIndexEnabled = NativeBridge.isAvailable()
+                && (Boolean.getBoolean("nfrc.spatial.enabled") || "1".equals(System.getenv("NFRC_TEST_SPATIAL")));
+        spatialIndexManager = new ServerLevelSpatialIndexManager(LOGGER, spatialIndexEnabled);
+        if (spatialIndexEnabled) {
+            NeoForge.EVENT_BUS.addListener(spatialIndexManager::onLevelLoad);
+            NeoForge.EVENT_BUS.addListener(spatialIndexManager::onLevelUnload);
+            NeoForge.EVENT_BUS.addListener(spatialIndexManager::onServerStopping);
+            LOGGER.info("NFRC per-dimension spatial index lifecycle is enabled.");
+        }
 
         if ("1".equals(System.getenv("NFRC_TEST_DAMAGE"))) {
             NeoForge.EVENT_BUS.addListener(this::throwOnceForRuntimeTest);
@@ -45,6 +58,7 @@ public final class NFRC {
 
     private void runServerLevelSpatialSnapshotTest(ServerStartedEvent event) {
         ServerLevelSpatialSnapshotProbe.run(event.getServer().overworld(), LOGGER);
+        ServerLevelSpatialIndexManagerProbe.run(event.getServer(), spatialIndexManager, LOGGER);
     }
 
     private void throwOnceForRuntimeTest(LivingIncomingDamageEvent event) {
