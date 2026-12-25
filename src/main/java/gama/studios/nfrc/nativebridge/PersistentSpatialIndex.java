@@ -61,10 +61,10 @@ public final class PersistentSpatialIndex implements AutoCloseable {
         try {
             if (handle == 0) return;
             long closing = handle;
-            handle = 0;
             if (!nativeDestroy(closing)) {
                 throw new IllegalStateException("Native spatial index handle was not registered");
             }
+            handle = 0;
         } finally {
             lifecycle.writeLock().unlock();
         }
