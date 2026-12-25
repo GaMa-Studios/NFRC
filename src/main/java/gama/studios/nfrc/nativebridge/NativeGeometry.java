@@ -2,38 +2,28 @@ package gama.studios.nfrc.nativebridge;
 
 import java.util.Objects;
 
-/**
- * Batch geometry bridge. Inputs are immutable numeric snapshots, never Minecraft objects.
- * Callers remain responsible for applying results on the owning server thread.
- */
 public final class NativeGeometry {
     private NativeGeometry() {}
 
-    /**
-     * Tests packed AABBs against one query AABB using the Java implementation.
-     * The JNI implementation remains experimental until it demonstrates a repeatable end-to-end win.
-     * Each box is [minX,minY,minZ,maxX,maxY,maxZ].
-     *
-     * @return number of intersections; output[0..boxCount) receives the per-box result.
-     */
     public static int countAabbIntersections(double[] boxes, double[] query, boolean[] output) {
         validateArrayShapes(boxes, query, output);
         validateCoordinates(boxes, query);
         return javaKernel(boxes, query, output);
     }
 
-    /** Java reference implementation used for differential tests and benchmarks. */
     static int countAabbIntersectionsJavaReference(double[] boxes, double[] query, boolean[] output) {
         validateArrayShapes(boxes, query, output);
         validateCoordinates(boxes, query);
         return javaKernel(boxes, query, output);
     }
 
-    /** End-to-end native path, including JNI array transfer and native-side allocations. */
+    /** Experimental full JNI path; query coordinates cross as primitives, not a second array. */
     static int countAabbIntersectionsNativeExperimental(double[] boxes, double[] query, boolean[] output) {
         validateArrayShapes(boxes, query, output);
+        validateCoordinates(boxes, query);
         if (!NativeBridge.isAvailable()) throw new IllegalStateException("Native bridge is unavailable");
-        return nativeAabbIntersections(boxes, query, output);
+        return nativeAabbIntersections(boxes,
+                query[0], query[1], query[2], query[3], query[4], query[5], output);
     }
 
     private static void validateArrayShapes(double[] boxes, double[] query, boolean[] output) {
@@ -74,5 +64,9 @@ public final class NativeGeometry {
         }
     }
 
-    private static native int nativeAabbIntersections(double[] boxes, double[] query, boolean[] output);
+    private static native int nativeAabbIntersections(
+            double[] boxes,
+            double queryMinX, double queryMinY, double queryMinZ,
+            double queryMaxX, double queryMaxY, double queryMaxZ,
+            boolean[] output);
 }
