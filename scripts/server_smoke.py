@@ -251,7 +251,7 @@ def main() -> int:
             if line is None:
                 break
             print(line, end="", flush=True)
-            if "[NFRC-SPATIAL-MANAGER-SHUTDOWN]" in line and "remaining=0" in line and (match := re.search(r"levelUnloadClosed=(\\d+)", line)) and int(match.group(1)) >= 4:
+            if "[NFRC-SPATIAL-MANAGER-SHUTDOWN]" in line and "remaining=0" in line and (match := re.search(r"levelUnloadClosed=(\d+)", line)) and int(match.group(1)) >= 4:
                 saw_spatial_manager_shutdown = True
 
         try:
