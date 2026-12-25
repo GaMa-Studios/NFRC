@@ -120,6 +120,11 @@ def main() -> int:
     environment = os.environ.copy()
     environment["NFRC_TEST_DAMAGE"] = "1"
     environment["NFRC_TEST_SPATIAL"] = "1"
+    native_library_directory = ROOT / "target" / "release"
+    existing_java_tool_options = environment.get("JAVA_TOOL_OPTIONS", "").strip()
+    environment["JAVA_TOOL_OPTIONS"] = (
+        f"{existing_java_tool_options} -Djava.library.path={native_library_directory}".strip()
+    )
 
     process = subprocess.Popen(
         command,
