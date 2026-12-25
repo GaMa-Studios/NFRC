@@ -5,7 +5,6 @@ use std::cell::RefCell;
 pub mod geometry;
 pub mod spatial_index;
 const ABI:jint=1;
-const MAX_RETAINED:usize=65_536;
 #[derive(Default)] struct Scratch{boxes:Vec<f64>,flags:Vec<jni::sys::jboolean>}
 thread_local!{static SCRATCH:RefCell<Scratch>=RefCell::new(Scratch::default());}
 #[no_mangle] pub extern "system" fn Java_gama_studios_nfrc_nativebridge_NativeBridge_nativeAbiVersion(_:JNIEnv,_:JClass)->jint{ABI}
@@ -20,10 +19,11 @@ pub extern "system" fn Java_gama_studios_nfrc_nativebridge_NativeGeometry_native
  let q=match geometry::Aabb::try_new(geometry::Vec3::new(x0,y0,z0),geometry::Vec3::new(x1,y1,z1)){Ok(v)=>v,Err(_)=>{let _=env.throw_new("java/lang/IllegalArgumentException","Invalid query AABB");return -1;}};
  SCRATCH.with(|c|{
   let Ok(mut s)=c.try_borrow_mut() else{let _=env.throw_new("java/lang/IllegalStateException","Reentrant native geometry call");return -1;};
-  s.boxes.resize(n,0.0);s.flags.resize(n/6,0);
-  if env.get_double_array_region(&boxes,0,&mut s.boxes).is_err(){return -1;}
-  let count=match geometry::batch_intersections_bytes(q,&s.boxes,&mut s.flags){Ok(v)=>v,Err(_)=>{let _=env.throw_new("java/lang/IllegalArgumentException","Invalid candidate AABB");return -1;}};
-  if env.set_boolean_array_region(&mut output,0,&s.flags).is_err(){return -1;}count as jint
+  let Scratch { boxes: packed, flags } = &mut *s;
+  packed.resize(n,0.0); flags.resize(n/6,0);
+  if env.get_double_array_region(&boxes,0,packed).is_err(){return -1;}
+  let count=match geometry::batch_intersections_bytes(q,packed,flags){Ok(v)=>v,Err(_)=>{let _=env.throw_new("java/lang/IllegalArgumentException","Invalid candidate AABB");return -1;}};
+  if env.set_boolean_array_region(&mut output,0,flags).is_err(){return -1;}count as jint
  })
 }
 
