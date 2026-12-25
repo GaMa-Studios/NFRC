@@ -8,7 +8,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.level.LevelEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.slf4j.Logger;
 
 /**
@@ -68,7 +68,7 @@ public final class ServerLevelSpatialIndexManager {
         logger.debug("Closed native spatial index for {}", key.location());
     }
 
-    public void onServerStopping(ServerStoppingEvent event) {
+    public void onServerStopped(ServerStoppedEvent event) {
         if (!enabled) return;
         int fallbackClosed = closeAll(event.getServer());
         int remaining = levelCount(event.getServer());
