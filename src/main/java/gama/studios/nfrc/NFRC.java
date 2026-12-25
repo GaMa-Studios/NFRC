@@ -40,7 +40,7 @@ public final class NFRC {
         if (spatialIndexEnabled) {
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onLevelLoad);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onLevelUnload);
-            NeoForge.EVENT_BUS.addListener(spatialIndexManager::onServerStopping);
+            NeoForge.EVENT_BUS.addListener(spatialIndexManager::onServerStopped);
             LOGGER.info("NFRC per-dimension spatial index lifecycle is enabled.");
         }
 
