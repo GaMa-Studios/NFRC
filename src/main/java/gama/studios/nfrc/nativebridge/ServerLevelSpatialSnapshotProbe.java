@@ -20,7 +20,7 @@ public final class ServerLevelSpatialSnapshotProbe {
 
         ServerLevelSpatialIndex index = null;
         try {
-            BlockPos initialPosition = new BlockPos(0, 200, 0);
+            BlockPos initialPosition = new BlockPos(0, 64, 0);
             level.getChunkAt(initialPosition);
             zombie.setPos(initialPosition.getX() + 0.5, initialPosition.getY(), initialPosition.getZ() + 0.5);
             if (!level.addFreshEntity(zombie)) {
@@ -55,7 +55,7 @@ public final class ServerLevelSpatialSnapshotProbe {
                 throw new IllegalStateException("ServerLevel snapshot adapter accepted off-thread access");
             }
 
-            BlockPos movedPosition = new BlockPos(16, 200, 16);
+            BlockPos movedPosition = new BlockPos(16, 64, 16);
             level.getChunkAt(movedPosition);
             zombie.setPos(movedPosition.getX() + 0.5, movedPosition.getY(), movedPosition.getZ() + 0.5);
             AABB movedBox = zombie.getBoundingBox();
