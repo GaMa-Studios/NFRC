@@ -51,3 +51,21 @@ The probe runs only when \`NFRC_TEST_SPATIAL=1\` is set. It is not enabled in no
 - Runtime verification still needs to cover chunk unload/reload, dimension transitions, entity removal/re-addition, passenger/part entities, and server shutdown/resource cleanup.
 - Snapshot generation and UUID mapping must remain paired. Never retain a snapshot index across a successful refresh.
 - A caller must not treat a stale candidate as permission to mutate an entity without re-resolving it on the server thread.
+
+
+## Per-dimension lifecycle manager (NFRC-015)
+
+`ServerLevelSpatialIndexManager` owns at most one index for each `ResourceKey<Level>` and also records the exact `ServerLevel` instance. This prevents a stale unload event for an old level instance from closing a newer instance that happens to use the same dimension key.
+
+- `LevelEvent.Load`: create the index after the level has been added to the server's level map.
+- `LevelEvent.Unload`: close the matching index before `ServerLevel.close()`.
+- `ServerStoppingEvent`: close any remaining indexes as a shutdown safety net.
+- Duplicate load for the same level instance is idempotent.
+- A replacement level instance closes the old index before registering the new one.
+- `indexFor(level)` checks both the dimension key and object identity.
+- The manager is opt-in via `-Dnfrc.spatial.enabled=true`; the dedicated-server CI probe enables it with `NFRC_TEST_SPATIAL=1`.
+- If native execution is unavailable, the manager does not create native indexes.
+
+The manager does not refresh snapshots automatically and does not run on every tick. A successful index lookup returns the last explicitly captured snapshot. Callers must still refresh deliberately and re-resolve candidates against live Java entities before gameplay use.
+
+The runtime manager probe verifies that all loaded dimensions have distinct managed indexes, that a synthetic unload removes the Nether index, and that a subsequent load creates a new index rather than reusing the closed one. The server shutdown hook logs the number of level-unload closures and verifies that no index remains.
