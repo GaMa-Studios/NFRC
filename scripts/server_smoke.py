@@ -160,10 +160,11 @@ def main() -> int:
     saw_damage_runtime_test = False
     saw_damage_fix_skipped = False
     saw_serverlevel_spatial_test = False
+    saw_spatial_manager_test = False
 
     try:
         while time.monotonic() < deadline:
-            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test:
+            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test and saw_spatial_manager_test:
                 break
             if runtime_test_deadline is not None and time.monotonic() >= runtime_test_deadline:
                 break
@@ -191,6 +192,8 @@ def main() -> int:
                 saw_damage_fix_skipped = True
             if "[NFRC-SERVERLEVEL-SPATIAL-TEST] capture=true moveRefresh=true removalRefresh=true" in line:
                 saw_serverlevel_spatial_test = True
+            if "[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions=" in line and "unloadReload=true" in line:
+                saw_spatial_manager_test = True
 
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
@@ -228,16 +231,37 @@ def main() -> int:
         if not saw_serverlevel_spatial_test:
             print("NFRC ServerLevel spatial snapshot lifecycle test did not complete.", file=sys.stderr)
             return 1
+        if not saw_spatial_manager_test:
+            print("NFRC per-dimension spatial index manager test did not complete.", file=sys.stderr)
+            return 1
 
-        print("Dedicated server reached the ready state; bytecode fix, damage regression, and ServerLevel spatial snapshot lifecycle tests passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; bytecode fix, damage regression, snapshot lifecycle, and per-dimension manager tests passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
+        shutdown_deadline = time.monotonic() + SHUTDOWN_TIMEOUT_SECONDS
+        saw_spatial_manager_shutdown = False
+        while time.monotonic() < shutdown_deadline:
+            if process.poll() is not None and lines.empty():
+                break
+            try:
+                line = lines.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            print(line, end="", flush=True)
+            if "[NFRC-SPATIAL-MANAGER-SHUTDOWN]" in line and "remaining=0" in line:
+                saw_spatial_manager_shutdown = True
+
         try:
-            exit_code = process.wait(timeout=SHUTDOWN_TIMEOUT_SECONDS)
+            exit_code = process.wait(timeout=max(1.0, shutdown_deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             print("Server did not shut down after the RCON stop command.", file=sys.stderr)
             return 1
 
+        if not saw_spatial_manager_shutdown:
+            print("NFRC spatial index manager did not confirm zero native indexes at server shutdown.", file=sys.stderr)
+            return 1
         if exit_code != 0:
             print(f"Gradle/server process exited with code {exit_code}.", file=sys.stderr)
             return exit_code
