@@ -30,6 +30,30 @@ show that it beats rebuild-and-swap without compromising correctness. The Java A
 accepts a complete immutable snapshot, not Minecraft objects. It is not connected
 to \`ServerLevel\` or gameplay.
 
+## ServerLevel snapshot adapter
+
+ServerLevelSpatialIndex is an experimental Java adapter for one ServerLevel.
+It must be created, refreshed, queried, and closed on that world's server thread.
+Each refresh walks the currently loaded entities, skips removed or foreign-level
+entities, packs their AABBs into one contiguous double array, and performs one
+native create/replace call for the whole snapshot. No Minecraft object crosses
+JNI. The Java side retains parallel arrays of entity runtime IDs and UUIDs; the
+native index returns snapshot positions, which are mapped back to those identities.
+
+The adapter uses full snapshot replacement, not incremental per-entity updates.
+Its contents are intentionally stale between refreshes; callers must choose an
+explicit server-thread boundary and refresh after relevant world changes. The
+adapter does not schedule itself, hook into gameplay queries, or change collision,
+AI, or entity behavior. UUIDs accompany numeric entity IDs so consumers can
+distinguish an entity identity from a later reuse of a runtime ID. Dimension
+isolation is achieved by owning one adapter per ServerLevel.
+
+An opt-in dedicated-server test creates an entity, captures it, moves it and
+refreshes, then removes it and refreshes again. It verifies that the old
+position stops matching, the new position starts matching, and removed entities
+disappear from the refreshed snapshot. The test runs only when
+NFRC_TEST_SPATIAL=1 is set by the disposable CI server harness.
+
 ## Validation
 
 The Rust registry tests cover create/query/replace/destroy, stale handles, invalid
