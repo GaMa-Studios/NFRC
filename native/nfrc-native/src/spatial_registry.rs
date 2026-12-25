@@ -15,7 +15,7 @@ pub enum RegistryError {
     InvalidHandle,
     HandleSpaceExhausted,
     Poisoned,
-    Index(SpatialIndexError),
+    Index,
 }
 
 impl From<SpatialIndexError> for RegistryError {
@@ -26,9 +26,18 @@ impl From<SpatialIndexError> for RegistryError {
 /// monotonically allocated, and never reused during this process lifetime.
 pub fn create(bounds: &[f64]) -> Result<u64, RegistryError> {
     let index = Arc::new(SpatialIndex::build(bounds)?);
-    let handle = NEXT_HANDLE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
-        if next == 0 || next > i64::MAX as u64 { None } else { Some(next + 1) }
-    }).map_err(|_| RegistryError::HandleSpaceExhausted)?;
+    let mut next = NEXT_HANDLE.load(Ordering::Relaxed);
+    let handle = loop {
+        if next == 0 || next > i64::MAX as u64 {
+            return Err(RegistryError::HandleSpaceExhausted);
+        }
+        match NEXT_HANDLE.compare_exchange_weak(
+            next, next + 1, Ordering::Relaxed, Ordering::Relaxed
+        ) {
+            Ok(_) => break next,
+            Err(actual) => next = actual,
+        }
+    };
     registry().lock().map_err(|_| RegistryError::Poisoned)?.insert(handle, index);
     Ok(handle)
 }
@@ -65,13 +74,17 @@ mod tests {
     use std::thread;
 
     fn box_data(max: f64) -> Vec<f64> { vec![0.0, 0.0, 0.0, max, max, max] }
+    fn box_range(min: f64, max: f64) -> Vec<f64> {
+        vec![min, min, min, max, max, max]
+    }
 
     #[test]
     fn create_query_replace_destroy_and_stale_handle() {
         let handle = create(&box_data(1.0)).unwrap();
         assert_eq!(query(handle, &box_data(0.5)).unwrap(), vec![(0, 0)]);
-        replace(handle, &box_data(0.25)).unwrap();
+        replace(handle, &box_range(10.0, 11.0)).unwrap();
         assert!(query(handle, &box_data(0.5)).unwrap().is_empty());
+        assert_eq!(query(handle, &box_range(10.0, 10.5)).unwrap(), vec![(0, 0)]);
         assert!(destroy(handle).unwrap());
         assert!(matches!(query(handle, &box_data(0.5)), Err(RegistryError::InvalidHandle)));
         assert!(matches!(destroy(handle), Err(RegistryError::InvalidHandle)));

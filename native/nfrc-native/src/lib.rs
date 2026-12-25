@@ -64,7 +64,7 @@ fn throw_registry_error(env: &mut JNIEnv, error: spatial_registry::RegistryError
             ("java/lang/IllegalStateException", "Native spatial-index handle space exhausted"),
         spatial_registry::RegistryError::Poisoned =>
             ("java/lang/IllegalStateException", "Native spatial-index registry is unavailable"),
-        spatial_registry::RegistryError::Index(_) =>
+        spatial_registry::RegistryError::Index =>
             ("java/lang/IllegalArgumentException", "Invalid spatial-index AABB data"),
     };
     let _ = env.throw_new(class, message);
