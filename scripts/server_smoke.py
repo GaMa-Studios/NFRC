@@ -242,8 +242,8 @@ def main() -> int:
         shutdown_deadline = time.monotonic() + SHUTDOWN_TIMEOUT_SECONDS
         saw_spatial_manager_shutdown = False
         while time.monotonic() < shutdown_deadline:
-            if process.poll() is not None and lines.empty():
-                break
+            # Drain through the reader thread's EOF sentinel. process.poll() can become
+            # non-null before the reader has enqueued the final buffered stdout lines.
             try:
                 line = lines.get(timeout=0.25)
             except queue.Empty:
