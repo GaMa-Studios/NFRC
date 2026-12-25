@@ -59,7 +59,7 @@ The probe runs only when \`NFRC_TEST_SPATIAL=1\` is set. It is not enabled in no
 
 - `LevelEvent.Load`: create the index after the level has been added to the server's level map.
 - `LevelEvent.Unload`: close the matching index before `ServerLevel.close()`.
-- `ServerStoppingEvent`: close any remaining indexes as a shutdown safety net.
+- `ServerStoppedEvent`: close any remaining indexes after level-unload events as a final shutdown safety net.
 - Duplicate load for the same level instance is idempotent.
 - A replacement level instance closes the old index before registering the new one.
 - `indexFor(level)` checks both the dimension key and object identity.
