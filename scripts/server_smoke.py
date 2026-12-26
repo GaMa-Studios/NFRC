@@ -162,10 +162,11 @@ def main() -> int:
     saw_damage_fix_skipped = False
     saw_serverlevel_spatial_test = False
     saw_spatial_manager_test = False
+    saw_spatial_lifecycle_test = False
 
     try:
         while time.monotonic() < deadline:
-            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test and saw_spatial_manager_test:
+            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test and saw_spatial_manager_test and saw_spatial_lifecycle_test:
                 break
             if runtime_test_deadline is not None and time.monotonic() >= runtime_test_deadline:
                 break
@@ -195,6 +196,8 @@ def main() -> int:
                 saw_serverlevel_spatial_test = True
             if "[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions=" in line and "unloadReload=true" in line:
                 saw_spatial_manager_test = True
+            if "[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true generationDelta=2" in line:
+                saw_spatial_lifecycle_test = True
 
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
@@ -235,8 +238,11 @@ def main() -> int:
         if not saw_spatial_manager_test:
             print("NFRC per-dimension spatial index manager test did not complete.", file=sys.stderr)
             return 1
+        if not saw_spatial_lifecycle_test:
+            print("NFRC entity join/leave lifecycle refresh test did not complete.", file=sys.stderr)
+            return 1
 
-        print("Dedicated server reached the ready state; bytecode fix, damage regression, snapshot lifecycle, and per-dimension manager tests passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; bytecode fix, damage regression, snapshot lifecycle, entity lifecycle, and per-dimension manager tests passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         shutdown_deadline = time.monotonic() + SHUTDOWN_TIMEOUT_SECONDS
