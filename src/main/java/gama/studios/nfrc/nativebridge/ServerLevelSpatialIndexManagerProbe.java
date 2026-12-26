@@ -92,7 +92,55 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " generation=" + beforeLeave + "->" + afterLeaveGeneration
                     + " entities=" + beforeCount + "->" + afterLeaveCount);
         }
-        logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true generationDelta=2");
+        ServerLevel netherLevel = server.getLevel(Level.NETHER);
+        ServerLevelSpatialIndex netherIndex = manager.indexFor(netherLevel)
+                .orElseThrow(() -> new IllegalStateException("Nether spatial index is missing before dimension transfer"));
+        Zombie transferZombie = EntityType.ZOMBIE.create(overworld);
+        if (transferZombie == null) {
+            throw new IllegalStateException("Could not create entity for dimension-transfer probe");
+        }
+        transferZombie.moveTo(spawn.getX() + 2.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
+        if (!overworld.addFreshEntity(transferZombie)) {
+            throw new IllegalStateException("Could not add entity for dimension-transfer probe");
+        }
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+
+        java.util.UUID transferUuid = transferZombie.getUUID();
+        int overworldBeforeTransfer = overworldIndex.entityCount();
+        int netherBeforeTransfer = netherIndex.entityCount();
+        long overworldGenerationBeforeTransfer = overworldIndex.generation();
+        long netherGenerationBeforeTransfer = netherIndex.generation();
+
+        net.minecraft.world.entity.Entity movedEntity = transferZombie.changeDimension(
+                new net.minecraft.world.level.portal.DimensionTransition(
+                        netherLevel, transferZombie,
+                        net.minecraft.world.level.portal.DimensionTransition.DO_NOTHING));
+        if (movedEntity == null || movedEntity.level() != netherLevel
+                || !transferUuid.equals(movedEntity.getUUID())) {
+            throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity");
+        }
+        boolean oldLevelMarkedDirty = manager.hasPendingRefresh(overworld);
+        boolean newLevelMarkedDirty = manager.hasPendingRefresh(netherLevel);
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+
+        if (overworldIndex.generation() != overworldGenerationBeforeTransfer + 1
+                || netherIndex.generation() != netherGenerationBeforeTransfer + 1
+                || overworldIndex.entityCount() != overworldBeforeTransfer - 1
+                || netherIndex.entityCount() != netherBeforeTransfer + 1
+                || overworld.getEntity(transferUuid) != null
+                || netherLevel.getEntity(transferUuid) == null) {
+            movedEntity.discard();
+            throw new IllegalStateException("Dimension-transfer lifecycle mismatch: oldDirty="
+                    + oldLevelMarkedDirty + " newDirty=" + newLevelMarkedDirty
+                    + " oldGeneration=" + overworldGenerationBeforeTransfer + "->" + overworldIndex.generation()
+                    + " newGeneration=" + netherGenerationBeforeTransfer + "->" + netherIndex.generation()
+                    + " oldEntities=" + overworldBeforeTransfer + "->" + overworldIndex.entityCount()
+                    + " newEntities=" + netherBeforeTransfer + "->" + netherIndex.entityCount());
+        }
+        movedEntity.discard();
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+
+        logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true generationDelta=4");
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
                 manager.levelCount(server));
     }
