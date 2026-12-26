@@ -6,6 +6,9 @@ import java.util.Set;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Zombie;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import org.slf4j.Logger;
 
@@ -48,6 +51,28 @@ public final class ServerLevelSpatialIndexManagerProbe {
             throw new IllegalStateException("Spatial index manager dimension count changed after unload/reload");
         }
 
+        ServerLevel overworld = server.overworld();
+        ServerLevelSpatialIndex overworldIndex = manager.indexFor(overworld)
+                .orElseThrow(() -> new IllegalStateException("Overworld spatial index is missing"));
+        long beforeJoin = overworldIndex.generation();
+        int beforeCount = overworldIndex.entityCount();
+        Zombie lifecycleZombie = EntityType.ZOMBIE.create(overworld);
+        if (lifecycleZombie == null || !overworld.addFreshEntity(lifecycleZombie)) {
+            throw new IllegalStateException("Could not add entity for lifecycle refresh probe");
+        }
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+        if (overworldIndex.generation() != beforeJoin + 1 || overworldIndex.entityCount() != beforeCount + 1) {
+            lifecycleZombie.discard();
+            throw new IllegalStateException("Entity join did not produce exactly one coalesced snapshot refresh");
+        }
+
+        long beforeLeave = overworldIndex.generation();
+        lifecycleZombie.discard();
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+        if (overworldIndex.generation() != beforeLeave + 1 || overworldIndex.entityCount() != beforeCount) {
+            throw new IllegalStateException("Entity leave did not produce exactly one coalesced snapshot refresh");
+        }
+        logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true generationDelta=2");
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
                 manager.levelCount(server));
     }
