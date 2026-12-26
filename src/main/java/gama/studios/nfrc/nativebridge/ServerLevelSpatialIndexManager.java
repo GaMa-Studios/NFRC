@@ -132,6 +132,11 @@ public final class ServerLevelSpatialIndexManager {
         return Optional.of(entry.index());
     }
 
+    boolean hasPendingRefresh(net.minecraft.server.level.ServerLevel level) {
+        requireServerThread(level);
+        return dirtyLevels.contains(level);
+    }
+
     public int levelCount(MinecraftServer server) {
         requireServerThread(server);
         int count = 0;
