@@ -68,7 +68,7 @@ The probe runs only when \`NFRC_TEST_SPATIAL=1\` is set. It is not enabled in no
 
 The manager does not refresh snapshots automatically and does not run on every tick. A successful index lookup returns the last explicitly captured snapshot. Callers must still refresh deliberately and re-resolve candidates against live Java entities before gameplay use.
 
-The runtime manager probe verifies that all loaded dimensions have distinct managed indexes, that a synthetic unload removes the Nether index, and that a subsequent load creates a new index rather than reusing the closed one. The server shutdown hook logs the number of level-unload closures and verifies that no index remains.
+The runtime manager probe verifies that all loaded dimensions have distinct managed indexes, that a synthetic unload removes the Nether index, and that a subsequent load creates a new index rather than reusing the closed one. It also moves a real test Zombie through vanilla `Entity.changeDimension(DimensionTransition)` and requires both source and destination levels to receive lifecycle notifications, advance their snapshot generations, and reflect the entity's UUID in only the destination level. The server shutdown hook logs the number of level-unload closures and verifies that no index remains. This does not yet replace the synthetic dimension unload/reload check with a real server-level unload.
 
 ## Entity and chunk lifecycle notifications (NFRC-016 initial stage)
 
