@@ -51,6 +51,10 @@ public final class ServerLevelSpatialIndexManagerProbe {
             throw new IllegalStateException("Spatial index manager dimension count changed after unload/reload");
         }
 
+        // Flush lifecycle notifications produced by earlier startup probes before taking the baseline.
+        // The index is intentionally event-coalesced, so the prior test entity may still be in the snapshot.
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+
         ServerLevel overworld = server.overworld();
         ServerLevelSpatialIndex overworldIndex = manager.indexFor(overworld)
                 .orElseThrow(() -> new IllegalStateException("Overworld spatial index is missing"));
