@@ -123,7 +123,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
         boolean newLevelMarkedDirty = manager.hasPendingRefresh(netherLevel);
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
-        if (overworldIndex.generation() != overworldGenerationBeforeTransfer + 1
+        if (!oldLevelMarkedDirty || !newLevelMarkedDirty
+                || overworldIndex.generation() != overworldGenerationBeforeTransfer + 1
                 || netherIndex.generation() != netherGenerationBeforeTransfer + 1
                 || overworldIndex.entityCount() != overworldBeforeTransfer - 1
                 || netherIndex.entityCount() != netherBeforeTransfer + 1
