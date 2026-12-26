@@ -64,17 +64,27 @@ public final class ServerLevelSpatialIndexManagerProbe {
         if (lifecycleZombie == null || !overworld.addFreshEntity(lifecycleZombie)) {
             throw new IllegalStateException("Could not add entity for lifecycle refresh probe");
         }
+        boolean joinMarkedDirty = manager.hasPendingRefresh(overworld);
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
-        if (overworldIndex.generation() != beforeJoin + 1 || overworldIndex.entityCount() != beforeCount + 1) {
+        long afterJoinGeneration = overworldIndex.generation();
+        int afterJoinCount = overworldIndex.entityCount();
+        if (afterJoinGeneration != beforeJoin + 1 || afterJoinCount != beforeCount + 1) {
             lifecycleZombie.discard();
-            throw new IllegalStateException("Entity join did not produce exactly one coalesced snapshot refresh");
+            throw new IllegalStateException("Entity join lifecycle mismatch: dirty=" + joinMarkedDirty
+                    + " generation=" + beforeJoin + "->" + afterJoinGeneration
+                    + " entities=" + beforeCount + "->" + afterJoinCount);
         }
 
         long beforeLeave = overworldIndex.generation();
         lifecycleZombie.discard();
+        boolean leaveMarkedDirty = manager.hasPendingRefresh(overworld);
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
-        if (overworldIndex.generation() != beforeLeave + 1 || overworldIndex.entityCount() != beforeCount) {
-            throw new IllegalStateException("Entity leave did not produce exactly one coalesced snapshot refresh");
+        long afterLeaveGeneration = overworldIndex.generation();
+        int afterLeaveCount = overworldIndex.entityCount();
+        if (afterLeaveGeneration != beforeLeave + 1 || afterLeaveCount != beforeCount) {
+            throw new IllegalStateException("Entity leave lifecycle mismatch: dirty=" + leaveMarkedDirty
+                    + " generation=" + beforeLeave + "->" + afterLeaveGeneration
+                    + " entities=" + beforeCount + "->" + afterLeaveCount);
         }
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true generationDelta=2");
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
