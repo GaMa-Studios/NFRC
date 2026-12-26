@@ -80,16 +80,16 @@ public final class ServerLevelSpatialIndexManager {
     public void onServerTickPost(ServerTickEvent.Post event) {
         if (!enabled || dirtyLevels.isEmpty()) return;
         requireServerThread(event.getServer());
-        Iterator<net.minecraft.server.level.ServerLevel> iterator = dirtyLevels.iterator();
+        Set<net.minecraft.server.level.ServerLevel> pending = new HashSet<>(dirtyLevels);
+        dirtyLevels.clear();
         RuntimeException failure = null;
-        while (iterator.hasNext()) {
-            net.minecraft.server.level.ServerLevel level = iterator.next();
-            iterator.remove();
+        for (net.minecraft.server.level.ServerLevel level : pending) {
             Entry entry = indexes.get(level.dimension());
             if (entry == null || entry.level() != level) continue;
             try {
                 entry.index().refresh();
             } catch (RuntimeException exception) {
+                // Keep the previous valid snapshot and retry on the next tick.
                 dirtyLevels.add(level);
                 if (failure == null) failure = exception;
                 else failure.addSuppressed(exception);
