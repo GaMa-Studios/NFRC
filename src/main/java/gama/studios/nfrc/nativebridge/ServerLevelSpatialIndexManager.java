@@ -4,6 +4,13 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.HashSet;
+import net.minecraft.world.level.LevelAccessor;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -21,6 +28,7 @@ public final class ServerLevelSpatialIndexManager {
     private record Entry(net.minecraft.server.level.ServerLevel level, ServerLevelSpatialIndex index) {}
 
     private final Map<ResourceKey<Level>, Entry> indexes = new HashMap<>();
+    private final Set<net.minecraft.server.level.ServerLevel> dirtyLevels = new HashSet<>();
     private final Logger logger;
     private final boolean enabled;
     private int levelUnloadClosed;
@@ -45,12 +53,49 @@ public final class ServerLevelSpatialIndexManager {
         if (current != null && current.level() == level) return;
         if (current != null) {
             current.index().close();
+            dirtyLevels.remove(current.level());
             indexes.remove(key);
         }
 
         ServerLevelSpatialIndex index = new ServerLevelSpatialIndex(level);
         indexes.put(key, new Entry(level, index));
         logger.debug("Created native spatial index for {}", key.location());
+    }
+
+
+    /** Lifecycle callbacks only mark levels dirty; they never enumerate chunks or entities. */
+    public void onEntityJoin(EntityJoinLevelEvent event) { markDirty(event.getLevel()); }
+    public void onEntityLeave(EntityLeaveLevelEvent event) { markDirty(event.getLevel()); }
+    public void onChunkLoad(ChunkEvent.Load event) { markDirty(event.getLevel()); }
+    public void onChunkUnload(ChunkEvent.Unload event) { markDirty(event.getLevel()); }
+
+    private void markDirty(LevelAccessor accessor) {
+        if (!enabled || !(accessor instanceof net.minecraft.server.level.ServerLevel level)) return;
+        requireServerThread(level);
+        Entry entry = indexes.get(level.dimension());
+        if (entry != null && entry.level() == level) dirtyLevels.add(level);
+    }
+
+    /** Coalesces lifecycle notifications into one end-of-tick snapshot refresh per level. */
+    public void onServerTickPost(ServerTickEvent.Post event) {
+        if (!enabled || dirtyLevels.isEmpty()) return;
+        requireServerThread(event.getServer());
+        Iterator<net.minecraft.server.level.ServerLevel> iterator = dirtyLevels.iterator();
+        RuntimeException failure = null;
+        while (iterator.hasNext()) {
+            net.minecraft.server.level.ServerLevel level = iterator.next();
+            iterator.remove();
+            Entry entry = indexes.get(level.dimension());
+            if (entry == null || entry.level() != level) continue;
+            try {
+                entry.index().refresh();
+            } catch (RuntimeException exception) {
+                dirtyLevels.add(level);
+                if (failure == null) failure = exception;
+                else failure.addSuppressed(exception);
+            }
+        }
+        if (failure != null) logger.warn("One or more spatial snapshots could not be refreshed; retrying next tick", failure);
     }
 
     public void onLevelUnload(LevelEvent.Unload event) {
@@ -63,6 +108,7 @@ public final class ServerLevelSpatialIndexManager {
         if (current == null || current.level() != level) return;
 
         current.index().close();
+        dirtyLevels.remove(level);
         indexes.remove(key);
         levelUnloadClosed++;
         logger.debug("Closed native spatial index for {}", key.location());
@@ -107,6 +153,7 @@ public final class ServerLevelSpatialIndexManager {
             if (entry.level().getServer() != server) continue;
             try {
                 entry.index().close();
+                dirtyLevels.remove(entry.level());
                 iterator.remove();
                 closed++;
             } catch (RuntimeException exception) {
