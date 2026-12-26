@@ -21,8 +21,9 @@ import org.slf4j.Logger;
 /**
  * Owns one persistent native spatial index per loaded ServerLevel.
  *
- * <p>Level load/unload events define native resource lifetime. Snapshot refresh remains explicit:
- * this manager does not schedule per-tick work or change gameplay behavior.</p>
+ * <p>Level load/unload events define native resource lifetime. Entity and chunk lifecycle
+ * notifications mark affected levels dirty; one full snapshot refresh is coalesced at the end
+ * of the tick only when a level is dirty. This is not a full per-tick world scan.</p>
  */
 public final class ServerLevelSpatialIndexManager {
     private record Entry(net.minecraft.server.level.ServerLevel level, ServerLevelSpatialIndex index) {}
