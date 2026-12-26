@@ -196,7 +196,7 @@ def main() -> int:
                 saw_serverlevel_spatial_test = True
             if "[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions=" in line and "unloadReload=true" in line:
                 saw_spatial_manager_test = True
-            if "[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true generationDelta=2" in line:
+            if "[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true generationDelta=4" in line:
                 saw_spatial_lifecycle_test = True
 
             lowered = line.lower()
