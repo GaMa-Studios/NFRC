@@ -6,6 +6,7 @@ import java.util.Set;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -61,7 +62,12 @@ public final class ServerLevelSpatialIndexManagerProbe {
         long beforeJoin = overworldIndex.generation();
         int beforeCount = overworldIndex.entityCount();
         Zombie lifecycleZombie = EntityType.ZOMBIE.create(overworld);
-        if (lifecycleZombie == null || !overworld.addFreshEntity(lifecycleZombie)) {
+        if (lifecycleZombie == null) {
+            throw new IllegalStateException("Could not create entity for lifecycle refresh probe");
+        }
+        BlockPos spawn = overworld.getSharedSpawnPos();
+        lifecycleZombie.moveTo(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
+        if (!overworld.addFreshEntity(lifecycleZombie)) {
             throw new IllegalStateException("Could not add entity for lifecycle refresh probe");
         }
         boolean joinMarkedDirty = manager.hasPendingRefresh(overworld);
