@@ -105,6 +105,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
+        // The server-started probe runs before normal player-driven chunk tickets exist.
+        // Ensure the destination chunk is loaded before asking vanilla to transfer the entity.
+        netherLevel.getChunkAt(BlockPos.containing(transferZombie.position()));
         java.util.UUID transferUuid = transferZombie.getUUID();
         int overworldBeforeTransfer = overworldIndex.entityCount();
         int netherBeforeTransfer = netherIndex.entityCount();
@@ -114,7 +117,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         net.minecraft.world.entity.Entity movedEntity = transferZombie.changeDimension(
                 new net.minecraft.world.level.portal.DimensionTransition(
                         netherLevel, transferZombie,
-                        net.minecraft.world.level.portal.DimensionTransition.DO_NOTHING));
+                        net.minecraft.world.level.portal.DimensionTransition.PLACE_PORTAL_TICKET));
         if (movedEntity == null || movedEntity.level() != netherLevel
                 || !transferUuid.equals(movedEntity.getUUID())) {
             throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity");
@@ -136,7 +139,10 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " oldGeneration=" + overworldGenerationBeforeTransfer + "->" + overworldIndex.generation()
                     + " newGeneration=" + netherGenerationBeforeTransfer + "->" + netherIndex.generation()
                     + " oldEntities=" + overworldBeforeTransfer + "->" + overworldIndex.entityCount()
-                    + " newEntities=" + netherBeforeTransfer + "->" + netherIndex.entityCount());
+                    + " newEntities=" + netherBeforeTransfer + "->" + netherIndex.entityCount()
+                    + " movedRemoved=" + movedEntity.isRemoved()
+                    + " movedLevel=" + movedEntity.level().dimension().location()
+                    + " targetLookup=" + (netherLevel.getEntity(transferUuid) != null));
         }
         movedEntity.discard();
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
