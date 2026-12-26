@@ -69,3 +69,13 @@ The probe runs only when \`NFRC_TEST_SPATIAL=1\` is set. It is not enabled in no
 The manager does not refresh snapshots automatically and does not run on every tick. A successful index lookup returns the last explicitly captured snapshot. Callers must still refresh deliberately and re-resolve candidates against live Java entities before gameplay use.
 
 The runtime manager probe verifies that all loaded dimensions have distinct managed indexes, that a synthetic unload removes the Nether index, and that a subsequent load creates a new index rather than reusing the closed one. The server shutdown hook logs the number of level-unload closures and verifies that no index remains.
+
+## Entity and chunk lifecycle notifications (NFRC-016 initial stage)
+
+The manager now observes `EntityJoinLevelEvent`, `EntityLeaveLevelEvent`, `ChunkEvent.Load`, and `ChunkEvent.Unload` for server levels. These callbacks only mark the owning level dirty. In particular, the join and chunk-load callbacks do not enumerate entities or access chunk contents: NeoForge documents that they may run before the chunk reaches FULL, where such access can deadlock chunk promotion.
+
+At `ServerTickEvent.Post`, all notifications for a level are coalesced into at most one full snapshot refresh for that tick. A failed refresh retains the previous native snapshot and schedules a retry on a later tick. Level unload removes the level from the dirty set. All manager state remains server-thread confined.
+
+This is an event-coalesced full replacement, **not yet an incremental native insert/remove index**. It handles entity membership changes and chunk lifecycle changes without scanning the world in each event callback, but it does not detect ordinary entity movement or bounding-box changes. Until the next lifecycle-triggered refresh or an explicit refresh, spatial positions can therefore be stale. No gameplay caller is permitted to rely on this experimental snapshot yet.
+
+Next verification must exercise: cancelled joins (which may mark a harmless extra refresh), entity removal and re-addition with reused runtime IDs, chunk unload/reload, cross-dimension transfer, and refresh failure/retry. Incremental native updates and movement tracking remain separate follow-up work; they must preserve atomic snapshot publication and Java-side identity mapping.
