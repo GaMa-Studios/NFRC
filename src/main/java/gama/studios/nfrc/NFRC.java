@@ -31,6 +31,7 @@ public final class NFRC {
     private boolean nestedDamageTriggered;
     private volatile boolean throwDamageOnce;
     private ServerLevelSpatialIndexManagerProbe.PendingDimensionTransfer pendingSpatialTransfer;
+    private boolean spatialTransferProbePending;
 
     public NFRC() {
         NativeBridge.initialize(LOGGER);
@@ -66,10 +67,18 @@ public final class NFRC {
 
     private void runServerLevelSpatialSnapshotTest(ServerStartedEvent event) {
         ServerLevelSpatialSnapshotProbe.run(event.getServer().overworld(), LOGGER);
-        pendingSpatialTransfer = ServerLevelSpatialIndexManagerProbe.run(event.getServer(), spatialIndexManager, LOGGER);
+        // Start the cross-dimension transfer only after the server has entered its tick loop.
+        // ServerStartedEvent is fired during startup, before the first normal world tick.
+        spatialTransferProbePending = true;
     }
 
     private void verifyServerLevelSpatialTransfer(ServerTickEvent.Post event) {
+        if (spatialTransferProbePending) {
+            spatialTransferProbePending = false;
+            pendingSpatialTransfer = ServerLevelSpatialIndexManagerProbe.run(
+                    event.getServer(), spatialIndexManager, LOGGER);
+            return;
+        }
         if (pendingSpatialTransfer == null) {
             return;
         }
