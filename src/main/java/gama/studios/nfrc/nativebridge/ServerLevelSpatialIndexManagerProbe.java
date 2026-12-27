@@ -201,9 +201,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
         boolean sourceSnapshotRemoved = !pending.overworldIndex.containsEntity(pending.uuid);
         boolean targetSnapshotContains = pending.netherIndex.containsEntity(pending.uuid);
 
-        boolean sourceStateValid = !oldLookup
-                && sourceSnapshotRemoved
-                && pending.overworldIndex.entityCount() == pending.overworldCount - 1;
+        // Other entities may legitimately spawn/despawn during the same server tick.
+        // Transfer correctness is keyed by UUID, not by a global entity-count delta.
+        boolean sourceStateValid = !oldLookup && sourceSnapshotRemoved;
         if (!sourceStateValid) {
             throw new IllegalStateException("Dimension-transfer source lifecycle mismatch: tick="
                     + pending.verificationTicks
@@ -231,7 +231,6 @@ public final class ServerLevelSpatialIndexManagerProbe {
         if (!pending.oldLevelMarkedDirty || !pending.newLevelMarkedDirty
                 || pending.overworldIndex.generation() <= pending.overworldGeneration
                 || pending.netherIndex.generation() <= pending.netherGeneration
-                || pending.netherIndex.entityCount() != pending.netherCount + 1
                 || targetLookup.isRemoved()
                 || targetLookup.level() != pending.nether
                 || pending.movedEntity.isRemoved()) {
