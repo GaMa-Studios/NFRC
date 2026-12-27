@@ -105,19 +105,21 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
-        // The server-started probe runs before normal player-driven chunk tickets exist.
-        // Ensure the destination chunk is loaded before asking vanilla to transfer the entity.
-        netherLevel.getChunkAt(BlockPos.containing(transferZombie.position()));
+        // The entity-based transition constructor may adjust the destination to the
+        // target dimension's shared spawn. Load the chunk at the transition's actual
+        // destination, not at the entity's source-dimension coordinates.
+        net.minecraft.world.level.portal.DimensionTransition transition =
+                new net.minecraft.world.level.portal.DimensionTransition(
+                        netherLevel, transferZombie,
+                        net.minecraft.world.level.portal.DimensionTransition.PLACE_PORTAL_TICKET);
+        netherLevel.getChunkAt(BlockPos.containing(transition.pos()));
         java.util.UUID transferUuid = transferZombie.getUUID();
         int overworldBeforeTransfer = overworldIndex.entityCount();
         int netherBeforeTransfer = netherIndex.entityCount();
         long overworldGenerationBeforeTransfer = overworldIndex.generation();
         long netherGenerationBeforeTransfer = netherIndex.generation();
 
-        net.minecraft.world.entity.Entity movedEntity = transferZombie.changeDimension(
-                new net.minecraft.world.level.portal.DimensionTransition(
-                        netherLevel, transferZombie,
-                        net.minecraft.world.level.portal.DimensionTransition.PLACE_PORTAL_TICKET));
+        net.minecraft.world.entity.Entity movedEntity = transferZombie.changeDimension(transition);
         if (movedEntity == null || movedEntity.level() != netherLevel
                 || !transferUuid.equals(movedEntity.getUUID())) {
             throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity");
