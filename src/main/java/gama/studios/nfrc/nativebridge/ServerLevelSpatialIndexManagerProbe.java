@@ -34,6 +34,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         private final long netherGeneration;
         private final boolean oldLevelMarkedDirty;
         private final boolean newLevelMarkedDirty;
+        private int verificationTicks;
 
         private PendingDimensionTransfer(
                 ServerLevel overworld,
@@ -183,35 +184,76 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 oldLevelMarkedDirty, newLevelMarkedDirty);
     }
 
-    /** Called from the first real ServerTickEvent.Post after changeDimension has queued its destination entity. */
-    public static void verifyDimensionTransfer(
+    /**
+     * Called on real ServerTickEvent.Post boundaries. Vanilla may defer destination entity
+     * insertion while its destination chunk/entity section is being made ready, so observe
+     * the lifecycle over a bounded number of real ticks instead of assuming same-tick visibility.
+     *
+     * @return true when the transfer is fully visible in both world state and the native snapshot.
+     */
+    public static boolean verifyDimensionTransfer(
             PendingDimensionTransfer pending,
             ServerLevelSpatialIndexManager manager,
             Logger logger) {
+        pending.verificationTicks++;
         boolean oldLookup = pending.overworld.getEntity(pending.uuid) != null;
         Entity targetLookup = pending.nether.getEntity(pending.uuid);
+        boolean sourceSnapshotRemoved = !pending.overworldIndex.containsEntity(pending.uuid);
+        boolean targetSnapshotContains = pending.netherIndex.containsEntity(pending.uuid);
+
+        boolean sourceStateValid = !oldLookup
+                && sourceSnapshotRemoved
+                && pending.overworldIndex.entityCount() == pending.overworldCount - 1;
+        if (!sourceStateValid) {
+            throw new IllegalStateException("Dimension-transfer source lifecycle mismatch: tick="
+                    + pending.verificationTicks
+                    + " oldLookup=" + oldLookup
+                    + " oldSnapshotContains=" + !sourceSnapshotRemoved
+                    + " oldEntities=" + pending.overworldCount + "->" + pending.overworldIndex.entityCount()
+                    + " oldGeneration=" + pending.overworldGeneration + "->" + pending.overworldIndex.generation());
+        }
+
+        if (targetLookup == null || !targetSnapshotContains) {
+            if (pending.verificationTicks < 20) {
+                return false;
+            }
+            throw new IllegalStateException("Dimension-transfer destination insertion timed out: ticks="
+                    + pending.verificationTicks
+                    + " returnedEntityLevel=" + pending.movedEntity.level().dimension().location()
+                    + " returnedEntityRemoved=" + pending.movedEntity.isRemoved()
+                    + " targetLookup=" + (targetLookup != null)
+                    + " targetSnapshotContains=" + targetSnapshotContains
+                    + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
+                    + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
+                    + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether));
+        }
+
         if (!pending.oldLevelMarkedDirty || !pending.newLevelMarkedDirty
-                || pending.overworldIndex.generation() != pending.overworldGeneration + 1
-                || pending.netherIndex.generation() != pending.netherGeneration + 1
-                || pending.overworldIndex.entityCount() != pending.overworldCount - 1
+                || pending.overworldIndex.generation() <= pending.overworldGeneration
+                || pending.netherIndex.generation() <= pending.netherGeneration
                 || pending.netherIndex.entityCount() != pending.netherCount + 1
-                || oldLookup || targetLookup == null || pending.movedEntity.isRemoved()) {
-            if (targetLookup != null) targetLookup.discard();
-            throw new IllegalStateException("Dimension-transfer lifecycle mismatch after real server tick: oldDirty="
-                    + pending.oldLevelMarkedDirty + " newDirty=" + pending.newLevelMarkedDirty
+                || targetLookup.isRemoved()
+                || targetLookup.level() != pending.nether
+                || pending.movedEntity.isRemoved()) {
+            targetLookup.discard();
+            throw new IllegalStateException("Dimension-transfer lifecycle mismatch after destination insertion: ticks="
+                    + pending.verificationTicks
+                    + " oldDirty=" + pending.oldLevelMarkedDirty + " newDirty=" + pending.newLevelMarkedDirty
                     + " oldGeneration=" + pending.overworldGeneration + "->" + pending.overworldIndex.generation()
                     + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
                     + " oldEntities=" + pending.overworldCount + "->" + pending.overworldIndex.entityCount()
                     + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
-                    + " sourceRemoved=" + pending.movedEntity.isRemoved()
-                    + " targetLookup=" + (targetLookup != null)
-                    + " pendingOldRefresh=" + manager.hasPendingRefresh(pending.overworld)
-                    + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether));
+                    + " targetLookup=true targetSnapshotContains=" + targetSnapshotContains
+                    + " returnedEntityRemoved=" + pending.movedEntity.isRemoved());
         }
 
         targetLookup.discard();
-        logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true generationDelta=4");
+        logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true transferVisibilityTicks={} generationDelta={}+{}",
+                pending.verificationTicks,
+                pending.overworldIndex.generation() - pending.overworldGeneration,
+                pending.netherIndex.generation() - pending.netherGeneration);
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
                 manager.levelCount(pending.overworld.getServer()));
+        return true;
     }
 }
