@@ -15,6 +15,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,6 +30,7 @@ public final class NFRC {
     private volatile LivingEntity damageTestEntity;
     private boolean nestedDamageTriggered;
     private volatile boolean throwDamageOnce;
+    private ServerLevelSpatialIndexManagerProbe.PendingDimensionTransfer pendingSpatialTransfer;
 
     public NFRC() {
         NativeBridge.initialize(LOGGER);
@@ -57,13 +59,23 @@ public final class NFRC {
         }
         if ("1".equals(System.getenv("NFRC_TEST_SPATIAL"))) {
             NeoForge.EVENT_BUS.addListener(this::runServerLevelSpatialSnapshotTest);
+            NeoForge.EVENT_BUS.addListener(this::verifyServerLevelSpatialTransfer);
             LOGGER.info("NFRC ServerLevel spatial snapshot runtime test is enabled.");
         }
     }
 
     private void runServerLevelSpatialSnapshotTest(ServerStartedEvent event) {
         ServerLevelSpatialSnapshotProbe.run(event.getServer().overworld(), LOGGER);
-        ServerLevelSpatialIndexManagerProbe.run(event.getServer(), spatialIndexManager, LOGGER);
+        pendingSpatialTransfer = ServerLevelSpatialIndexManagerProbe.run(event.getServer(), spatialIndexManager, LOGGER);
+    }
+
+    private void verifyServerLevelSpatialTransfer(ServerTickEvent.Post event) {
+        if (pendingSpatialTransfer == null) {
+            return;
+        }
+        ServerLevelSpatialIndexManagerProbe.PendingDimensionTransfer pending = pendingSpatialTransfer;
+        pendingSpatialTransfer = null;
+        ServerLevelSpatialIndexManagerProbe.verifyDimensionTransfer(pending, spatialIndexManager, LOGGER);
     }
 
     private void throwOnceForRuntimeTest(LivingIncomingDamageEvent event) {
