@@ -113,6 +113,17 @@ public final class ServerLevelSpatialIndex implements AutoCloseable {
         return entityIds.length;
     }
 
+    /** Checks the current Java identity snapshot without exposing mutable backing arrays. */
+    boolean containsEntity(UUID uuid) {
+        Objects.requireNonNull(uuid, "uuid");
+        requireServerThread();
+        ensureOpen();
+        for (UUID entityUuid : entityUuids) {
+            if (uuid.equals(entityUuid)) return true;
+        }
+        return false;
+    }
+
     private void requireServerThread() {
         if (!level.getServer().isSameThread()) {
             throw new IllegalStateException("ServerLevel spatial snapshots must be accessed on the server thread");
