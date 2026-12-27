@@ -74,8 +74,9 @@ public final class NFRC {
             return;
         }
         ServerLevelSpatialIndexManagerProbe.PendingDimensionTransfer pending = pendingSpatialTransfer;
-        pendingSpatialTransfer = null;
-        ServerLevelSpatialIndexManagerProbe.verifyDimensionTransfer(pending, spatialIndexManager, LOGGER);
+        if (ServerLevelSpatialIndexManagerProbe.verifyDimensionTransfer(pending, spatialIndexManager, LOGGER)) {
+            pendingSpatialTransfer = null;
+        }
     }
 
     private void throwOnceForRuntimeTest(LivingIncomingDamageEvent event) {
