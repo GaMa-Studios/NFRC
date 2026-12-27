@@ -3,21 +3,68 @@ package gama.studios.nfrc.nativebridge;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.Level;
-import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.portal.DimensionTransition;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import org.slf4j.Logger;
 
-/** Opt-in runtime checks for per-dimension native index ownership and unload/reload behavior. */
+/** Opt-in runtime checks for per-dimension native index ownership and lifecycle behavior. */
 public final class ServerLevelSpatialIndexManagerProbe {
     private ServerLevelSpatialIndexManagerProbe() {}
 
-    public static void run(MinecraftServer server, ServerLevelSpatialIndexManager manager, Logger logger) {
+    public static final class PendingDimensionTransfer {
+        private final ServerLevel overworld;
+        private final ServerLevel nether;
+        private final ServerLevelSpatialIndex overworldIndex;
+        private final ServerLevelSpatialIndex netherIndex;
+        private final UUID uuid;
+        private final Entity movedEntity;
+        private final int overworldCount;
+        private final int netherCount;
+        private final long overworldGeneration;
+        private final long netherGeneration;
+        private final boolean oldLevelMarkedDirty;
+        private final boolean newLevelMarkedDirty;
+
+        private PendingDimensionTransfer(
+                ServerLevel overworld,
+                ServerLevel nether,
+                ServerLevelSpatialIndex overworldIndex,
+                ServerLevelSpatialIndex netherIndex,
+                UUID uuid,
+                Entity movedEntity,
+                int overworldCount,
+                int netherCount,
+                long overworldGeneration,
+                long netherGeneration,
+                boolean oldLevelMarkedDirty,
+                boolean newLevelMarkedDirty) {
+            this.overworld = overworld;
+            this.nether = nether;
+            this.overworldIndex = overworldIndex;
+            this.netherIndex = netherIndex;
+            this.uuid = uuid;
+            this.movedEntity = movedEntity;
+            this.overworldCount = overworldCount;
+            this.netherCount = netherCount;
+            this.overworldGeneration = overworldGeneration;
+            this.netherGeneration = netherGeneration;
+            this.oldLevelMarkedDirty = oldLevelMarkedDirty;
+            this.newLevelMarkedDirty = newLevelMarkedDirty;
+        }
+    }
+
+    public static PendingDimensionTransfer run(
+            MinecraftServer server, ServerLevelSpatialIndexManager manager, Logger logger) {
         int expectedLevels = 0;
         Set<ServerLevelSpatialIndex> uniqueIndexes = Collections.newSetFromMap(new IdentityHashMap<>());
         for (ServerLevel level : server.getAllLevels()) {
@@ -53,7 +100,6 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
 
         // Flush lifecycle notifications produced by earlier startup probes before taking the baseline.
-        // The index is intentionally event-coalesced, so the prior test entity may still be in the snapshot.
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
         ServerLevel overworld = server.overworld();
@@ -92,8 +138,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " generation=" + beforeLeave + "->" + afterLeaveGeneration
                     + " entities=" + beforeCount + "->" + afterLeaveCount);
         }
-        ServerLevel netherLevel = server.getLevel(Level.NETHER);
-        ServerLevelSpatialIndex netherIndex = manager.indexFor(netherLevel)
+
+        ServerLevelSpatialIndex netherIndex = manager.indexFor(nether)
                 .orElseThrow(() -> new IllegalStateException("Nether spatial index is missing before dimension transfer"));
         Zombie transferZombie = EntityType.ZOMBIE.create(overworld);
         if (transferZombie == null) {
@@ -105,52 +151,67 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
-        // The entity-based transition constructor may adjust the destination to the
-        // target dimension's shared spawn. Load the chunk at the transition's actual
-        // destination, not at the entity's source-dimension coordinates.
-        net.minecraft.world.level.portal.DimensionTransition transition =
-                new net.minecraft.world.level.portal.DimensionTransition(
-                        netherLevel, transferZombie,
-                        net.minecraft.world.level.portal.DimensionTransition.PLACE_PORTAL_TICKET);
-        netherLevel.getChunkAt(BlockPos.containing(transition.pos()));
-        java.util.UUID transferUuid = transferZombie.getUUID();
+        // Use a deterministic destination in the target world's shared-spawn chunk.
+        BlockPos destination = nether.getSharedSpawnPos();
+        Vec3 destinationPosition = Vec3.atBottomCenterOf(destination);
+        nether.getChunkAt(destination);
+        DimensionTransition transition = new DimensionTransition(
+                nether, destinationPosition, Vec3.ZERO,
+                transferZombie.getYRot(), transferZombie.getXRot(),
+                false, DimensionTransition.PLACE_PORTAL_TICKET);
+
+        UUID transferUuid = transferZombie.getUUID();
         int overworldBeforeTransfer = overworldIndex.entityCount();
         int netherBeforeTransfer = netherIndex.entityCount();
         long overworldGenerationBeforeTransfer = overworldIndex.generation();
         long netherGenerationBeforeTransfer = netherIndex.generation();
 
-        net.minecraft.world.entity.Entity movedEntity = transferZombie.changeDimension(transition);
-        if (movedEntity == null || movedEntity.level() != netherLevel
+        Entity movedEntity = transferZombie.changeDimension(transition);
+        if (movedEntity == null || movedEntity.level() != nether
                 || !transferUuid.equals(movedEntity.getUUID())) {
-            throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity");
+            throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity: result="
+                    + movedEntity + " sourceRemoved=" + transferZombie.isRemoved()
+                    + " destination=" + destinationPosition);
         }
+
         boolean oldLevelMarkedDirty = manager.hasPendingRefresh(overworld);
-        boolean newLevelMarkedDirty = manager.hasPendingRefresh(netherLevel);
-        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+        boolean newLevelMarkedDirty = manager.hasPendingRefresh(nether);
+        return new PendingDimensionTransfer(
+                overworld, nether, overworldIndex, netherIndex, transferUuid, movedEntity,
+                overworldBeforeTransfer, netherBeforeTransfer,
+                overworldGenerationBeforeTransfer, netherGenerationBeforeTransfer,
+                oldLevelMarkedDirty, newLevelMarkedDirty);
+    }
 
-        if (!oldLevelMarkedDirty || !newLevelMarkedDirty
-                || overworldIndex.generation() != overworldGenerationBeforeTransfer + 1
-                || netherIndex.generation() != netherGenerationBeforeTransfer + 1
-                || overworldIndex.entityCount() != overworldBeforeTransfer - 1
-                || netherIndex.entityCount() != netherBeforeTransfer + 1
-                || overworld.getEntity(transferUuid) != null
-                || netherLevel.getEntity(transferUuid) == null) {
-            movedEntity.discard();
-            throw new IllegalStateException("Dimension-transfer lifecycle mismatch: oldDirty="
-                    + oldLevelMarkedDirty + " newDirty=" + newLevelMarkedDirty
-                    + " oldGeneration=" + overworldGenerationBeforeTransfer + "->" + overworldIndex.generation()
-                    + " newGeneration=" + netherGenerationBeforeTransfer + "->" + netherIndex.generation()
-                    + " oldEntities=" + overworldBeforeTransfer + "->" + overworldIndex.entityCount()
-                    + " newEntities=" + netherBeforeTransfer + "->" + netherIndex.entityCount()
-                    + " movedRemoved=" + movedEntity.isRemoved()
-                    + " movedLevel=" + movedEntity.level().dimension().location()
-                    + " targetLookup=" + (netherLevel.getEntity(transferUuid) != null));
+    /** Called from the first real ServerTickEvent.Post after changeDimension has queued its destination entity. */
+    public static void verifyDimensionTransfer(
+            PendingDimensionTransfer pending,
+            ServerLevelSpatialIndexManager manager,
+            Logger logger) {
+        boolean oldLookup = pending.overworld.getEntity(pending.uuid) != null;
+        Entity targetLookup = pending.nether.getEntity(pending.uuid);
+        if (!pending.oldLevelMarkedDirty || !pending.newLevelMarkedDirty
+                || pending.overworldIndex.generation() != pending.overworldGeneration + 1
+                || pending.netherIndex.generation() != pending.netherGeneration + 1
+                || pending.overworldIndex.entityCount() != pending.overworldCount - 1
+                || pending.netherIndex.entityCount() != pending.netherCount + 1
+                || oldLookup || targetLookup == null || pending.movedEntity.isRemoved()) {
+            if (targetLookup != null) targetLookup.discard();
+            throw new IllegalStateException("Dimension-transfer lifecycle mismatch after real server tick: oldDirty="
+                    + pending.oldLevelMarkedDirty + " newDirty=" + pending.newLevelMarkedDirty
+                    + " oldGeneration=" + pending.overworldGeneration + "->" + pending.overworldIndex.generation()
+                    + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
+                    + " oldEntities=" + pending.overworldCount + "->" + pending.overworldIndex.entityCount()
+                    + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
+                    + " sourceRemoved=" + pending.movedEntity.isRemoved()
+                    + " targetLookup=" + (targetLookup != null)
+                    + " pendingOldRefresh=" + manager.hasPendingRefresh(pending.overworld)
+                    + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether));
         }
-        movedEntity.discard();
-        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
+        targetLookup.discard();
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true generationDelta=4");
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
-                manager.levelCount(server));
+                manager.levelCount(pending.overworld.getServer()));
     }
 }
