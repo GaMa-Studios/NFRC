@@ -177,11 +177,24 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         boolean oldLevelMarkedDirty = manager.hasPendingRefresh(overworld);
         boolean newLevelMarkedDirty = manager.hasPendingRefresh(nether);
+        logger.info("[NFRC-DIMENSION-TRANSFER-DIAGNOSTIC] phase=immediate uuid={} runtimeId={} returnedLevel={} removed={} position={} targetLookup={} targetAllEntities={} sourceLookup={} sourceAllEntities={} oldDirty={} newDirty={}",
+                transferUuid, movedEntity.getId(), movedEntity.level().dimension().location(),
+                movedEntity.isRemoved(), movedEntity.position(),
+                nether.getEntity(transferUuid) != null, containsUuid(nether, transferUuid),
+                overworld.getEntity(transferUuid) != null, containsUuid(overworld, transferUuid),
+                oldLevelMarkedDirty, newLevelMarkedDirty);
         return new PendingDimensionTransfer(
                 overworld, nether, overworldIndex, netherIndex, transferUuid, movedEntity,
                 overworldBeforeTransfer, netherBeforeTransfer,
                 overworldGenerationBeforeTransfer, netherGenerationBeforeTransfer,
                 oldLevelMarkedDirty, newLevelMarkedDirty);
+    }
+
+    private static boolean containsUuid(ServerLevel level, UUID uuid) {
+        for (Entity entity : level.getAllEntities()) {
+            if (uuid.equals(entity.getUUID())) return true;
+        }
+        return false;
     }
 
     /**
@@ -225,7 +238,11 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " targetSnapshotContains=" + targetSnapshotContains
                     + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
                     + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
-                    + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether));
+                    + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether)
+                    + " returnedPosition=" + pending.movedEntity.position()
+                    + " returnedRuntimeId=" + pending.movedEntity.getId()
+                    + " targetAllEntities=" + containsUuid(pending.nether, pending.uuid)
+                    + " sourceAllEntities=" + containsUuid(pending.overworld, pending.uuid));
         }
 
         if (!pending.oldLevelMarkedDirty || !pending.newLevelMarkedDirty
