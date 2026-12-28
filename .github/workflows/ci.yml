@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'nfrc-*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build NeoForge mod
+        run: gradle build --no-daemon
+      - name: Test DamageContainer bytecode matcher
+        run: gradle damageContainerFixTest --no-daemon
+      - name: Test Rust workspace
+        run: cargo test --workspace
+      - name: Build native library
+        run: cargo build --workspace --release
+      - name: Test JNI native loading
+        run: gradle nativeSmokeTest --no-daemon
+      - name: Benchmark Java versus Rust JNI geometry
+        run: gradle geometryBenchmark --no-daemon
+      - name: Test batched Rust spatial index
+        run: gradle spatialIndexSmokeTest --no-daemon
+      - name: Test persistent Rust spatial index lifecycle and concurrency
+        run: gradle persistentSpatialIndexSmokeTest --no-daemon
+      - name: Test Java compatibility fallback
+        run: gradle compatibilitySmokeTest --no-daemon
+      - name: Test dedicated server startup and shutdown
+        run: python scripts/server_smoke.py
