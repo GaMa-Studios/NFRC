@@ -101,6 +101,27 @@ public final class ServerLevelSpatialIndex implements AutoCloseable {
         return List.copyOf(result);
     }
 
+    /**
+     * Resolves a broad-phase candidate only if the current entity with that runtime ID
+     * still has the UUID captured in the candidate snapshot.
+     *
+     * <p>Runtime entity IDs are reusable. UUID validation prevents a stale candidate from
+     * resolving to a different entity after the original entity has been removed.</p>
+     */
+    public Entity resolveCandidate(Candidate candidate) {
+        Objects.requireNonNull(candidate, "candidate");
+        Objects.requireNonNull(candidate.entityUuid(), "candidate.entityUuid");
+        requireServerThread();
+        ensureOpen();
+
+        Entity entity = level.getEntity(candidate.entityId());
+        if (entity == null || entity.isRemoved() || entity.level() != level
+                || !candidate.entityUuid().equals(entity.getUUID())) {
+            return null;
+        }
+        return entity;
+    }
+
     public long generation() {
         requireServerThread();
         ensureOpen();
