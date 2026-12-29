@@ -4,6 +4,8 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.UUID;
+import java.lang.reflect.Field;
+import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.server.level.TicketType;
@@ -231,6 +233,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
             if (pending.verificationTicks < 20) {
                 return false;
             }
+            boolean ticketWasHeld = pending.destinationTicketHeld;
+            String registrationState = destinationRegistrationState(pending);
             releaseDestinationTicket(pending);
             throw new IllegalStateException("Dimension-transfer destination insertion timed out: ticks="
                     + pending.verificationTicks
@@ -238,7 +242,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " returnedEntityRemoved=" + pending.movedEntity.isRemoved()
                     + " targetLookup=" + (targetLookup != null)
                     + " targetSnapshotContains=" + targetSnapshotContains
-                    + " targetTicketHeld=" + pending.destinationTicketHeld
+                    + " targetTicketHeldDuringWait=" + ticketWasHeld
+                    + " registrationState={" + registrationState + "}"
                     + " newLevelMarkedDirtyAtTransfer=" + pending.newLevelMarkedDirty
                     + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
                     + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
@@ -273,6 +278,25 @@ public final class ServerLevelSpatialIndexManagerProbe {
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
                 manager.levelCount(pending.overworld.getServer()));
         return true;
+    }
+
+    private static String destinationRegistrationState(PendingDimensionTransfer pending) {
+        try {
+            Field field = ServerLevel.class.getDeclaredField("entityManager");
+            field.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            PersistentEntitySectionManager<Entity> entityManager =
+                    (PersistentEntitySectionManager<Entity>) field.get(pending.nether);
+            boolean uuidRegistered = entityManager.isLoaded(pending.uuid);
+            boolean entitySectionTicking = entityManager.canPositionTick(pending.destinationChunk);
+            boolean chunkLoaded = pending.nether.getChunkSource().hasChunk(
+                    pending.destinationChunk.x, pending.destinationChunk.z);
+            return "uuidRegistered=" + uuidRegistered
+                    + ",entitySectionTicking=" + entitySectionTicking
+                    + ",chunkLoaded=" + chunkLoaded;
+        } catch (ReflectiveOperationException exception) {
+            return "inspectionFailed=" + exception.getClass().getSimpleName() + ":" + exception.getMessage();
+        }
     }
 
     private static void releaseDestinationTicket(PendingDimensionTransfer pending) {
