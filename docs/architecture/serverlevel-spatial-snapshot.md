@@ -88,3 +88,12 @@ The transfer probe temporarily forces the destination chunk through `ServerLevel
 The probe does not transfer immediately after the synchronous chunk lookup. It waits across real server ticks until `ServerLevel.isPositionEntityTicking(destination)` confirms the destination's entity section and entity-ticking range are ready, with a bounded 200-tick preparation timeout. Only then are snapshot generations captured and vanilla `Entity.changeDimension` invoked. This avoids inserting the test entity while the target chunk's entity-ticking future is still waiting for its surrounding full-chunk region.
 
 The probe preserves any pre-existing forced state and removes only a ticket it added itself, both after successful verification and on explicit failure paths. This is test scaffolding only; it does not change production chunk-ticket policy or spatial-index behavior. Runtime diagnostics inspect `PersistentEntitySectionManager.isLoaded(UUID)`, `canPositionTick(ChunkPos)`, chunk visibility, forced-chunk state, and the chunk holder's debug status.
+
+
+## Real chunk unload/reload probe (NFRC-028)
+
+The dedicated-server smoke probe now exercises a real far-away Overworld chunk through the world-level `ServerLevel.setChunkForced` API. Test-only `ChunkEvent.Load` and `ChunkEvent.Unload` listeners filter by the exact test chunk and only increment counters/capture the current snapshot generation; they do not access chunk contents. This is important because NeoForge may fire `ChunkEvent.Load` before the chunk reaches FULL.
+
+The probe waits for entity-ticking readiness, adds a persistent Armor Stand, and verifies its UUID in both `ServerLevel.getEntity(UUID)` and the native snapshot. It then removes the forced ticket and waits for the actual unload event, absence from the loaded chunk set, UUID lookup, and spatial snapshot, plus a generation advance after the unload event. It re-forces the same chunk, waits for the reload event and entity-ticking readiness, and verifies that the saved entity reappears with the same UUID in the spatial snapshot. Finally it discards the reloaded entity, waits for the removal refresh, and releases the ticket.
+
+Each asynchronous phase has a bounded real-tick timeout. Event listeners become inactive after completion/failure. The probe is enabled only by the dedicated-server runtime test flag and does not alter production chunk-ticket behavior.
