@@ -4,7 +4,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -12,7 +11,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import org.slf4j.Logger;
@@ -152,14 +150,10 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
-        // Use a deterministic destination in the target world's shared-spawn chunk.
-        BlockPos destination = nether.getSharedSpawnPos();
-        Vec3 destinationPosition = Vec3.atBottomCenterOf(destination);
-        nether.getChunkAt(destination);
+        // Use vanilla's entity-aware transition constructor. It computes a safe shared-spawn
+        // position for this entity instead of injecting a hand-authored destination position.
         DimensionTransition transition = new DimensionTransition(
-                nether, destinationPosition, Vec3.ZERO,
-                transferZombie.getYRot(), transferZombie.getXRot(),
-                false, DimensionTransition.PLACE_PORTAL_TICKET);
+                nether, transferZombie, DimensionTransition.PLACE_PORTAL_TICKET);
 
         UUID transferUuid = transferZombie.getUUID();
         int overworldBeforeTransfer = overworldIndex.entityCount();
@@ -172,14 +166,16 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 || !transferUuid.equals(movedEntity.getUUID())) {
             throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity: result="
                     + movedEntity + " sourceRemoved=" + transferZombie.isRemoved()
-                    + " destination=" + destinationPosition);
+                    + " destination=" + transition.pos());
         }
 
         boolean oldLevelMarkedDirty = manager.hasPendingRefresh(overworld);
         boolean newLevelMarkedDirty = manager.hasPendingRefresh(nether);
-        logger.info("[NFRC-DIMENSION-TRANSFER-DIAGNOSTIC] phase=immediate uuid={} runtimeId={} returnedLevel={} removed={} position={} targetLookup={} targetAllEntities={} sourceLookup={} sourceAllEntities={} oldDirty={} newDirty={}",
+        logger.info("[NFRC-DIMENSION-TRANSFER-DIAGNOSTIC] phase=immediate uuid={} runtimeId={} returnedLevel={} removed={} position={} sameInstance={} sourceRemoved={} sourceLevel={} targetRuntimeLookup={} targetLookup={} targetAllEntities={} sourceLookup={} sourceAllEntities={} oldDirty={} newDirty={}",
                 transferUuid, movedEntity.getId(), movedEntity.level().dimension().location(),
-                movedEntity.isRemoved(), movedEntity.position(),
+                movedEntity.isRemoved(), movedEntity.position(), movedEntity == transferZombie,
+                transferZombie.isRemoved(), transferZombie.level().dimension().location(),
+                nether.getEntity(movedEntity.getId()) != null,
                 nether.getEntity(transferUuid) != null, containsUuid(nether, transferUuid),
                 overworld.getEntity(transferUuid) != null, containsUuid(overworld, transferUuid),
                 oldLevelMarkedDirty, newLevelMarkedDirty);
