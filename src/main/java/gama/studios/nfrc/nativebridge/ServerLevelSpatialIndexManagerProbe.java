@@ -162,7 +162,6 @@ public final class ServerLevelSpatialIndexManagerProbe {
         ServerLevelSpatialIndex overworldIndex = manager.indexFor(overworld)
                 .orElseThrow(() -> new IllegalStateException("Overworld spatial index is missing"));
         long beforeJoin = overworldIndex.generation();
-        int beforeCount = overworldIndex.entityCount();
         Zombie lifecycleZombie = EntityType.ZOMBIE.create(overworld);
         if (lifecycleZombie == null) {
             throw new IllegalStateException("Could not create entity for lifecycle refresh probe");
@@ -175,24 +174,27 @@ public final class ServerLevelSpatialIndexManagerProbe {
         boolean joinMarkedDirty = manager.hasPendingRefresh(overworld);
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
         long afterJoinGeneration = overworldIndex.generation();
-        int afterJoinCount = overworldIndex.entityCount();
-        if (afterJoinGeneration != beforeJoin + 1 || afterJoinCount != beforeCount + 1) {
+        boolean joinVisible = overworldIndex.containsEntity(lifecycleZombie.getUUID());
+        if (afterJoinGeneration != beforeJoin + 1 || !joinVisible) {
             lifecycleZombie.discard();
             throw new IllegalStateException("Entity join lifecycle mismatch: dirty=" + joinMarkedDirty
                     + " generation=" + beforeJoin + "->" + afterJoinGeneration
-                    + " entities=" + beforeCount + "->" + afterJoinCount);
+                    + " probeUuidVisible=" + joinVisible
+                    + " entities=" + overworldIndex.entityCount());
         }
 
         long beforeLeave = overworldIndex.generation();
+        UUID lifecycleUuid = lifecycleZombie.getUUID();
         lifecycleZombie.discard();
         boolean leaveMarkedDirty = manager.hasPendingRefresh(overworld);
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
         long afterLeaveGeneration = overworldIndex.generation();
-        int afterLeaveCount = overworldIndex.entityCount();
-        if (afterLeaveGeneration != beforeLeave + 1 || afterLeaveCount != beforeCount) {
+        boolean leaveStillVisible = overworldIndex.containsEntity(lifecycleUuid);
+        if (afterLeaveGeneration != beforeLeave + 1 || leaveStillVisible) {
             throw new IllegalStateException("Entity leave lifecycle mismatch: dirty=" + leaveMarkedDirty
                     + " generation=" + beforeLeave + "->" + afterLeaveGeneration
-                    + " entities=" + beforeCount + "->" + afterLeaveCount);
+                    + " probeUuidVisible=" + leaveStillVisible
+                    + " entities=" + overworldIndex.entityCount());
         }
 
         // A non-player entity transfer does not synchronously wait for an unloaded target
