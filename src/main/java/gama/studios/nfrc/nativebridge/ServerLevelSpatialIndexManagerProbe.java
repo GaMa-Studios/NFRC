@@ -327,7 +327,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         targetLookup.discard();
         releaseDestinationTicket(pending);
-        logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true transferVisibilityTicks={} generationDelta={}+{}",
+        logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true preparationTicks={} transferVisibilityTicks={} generationDelta={}+{}",
+                pending.preparationTicks,
                 pending.verificationTicks,
                 pending.overworldIndex.generation() - pending.overworldGeneration,
                 pending.netherIndex.generation() - pending.netherGeneration);
