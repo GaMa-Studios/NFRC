@@ -54,7 +54,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 Entity sourceEntity,
                 DimensionTransition transition,
                 BlockPos destinationPosition,
+                ChunkPos sourceChunk,
                 ChunkPos destinationChunk,
+                boolean sourceTicketHeld,
                 boolean destinationTicketHeld) {
             this.overworld = overworld;
             this.nether = nether;
@@ -64,7 +66,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
             this.sourceEntity = sourceEntity;
             this.transition = transition;
             this.destinationPosition = destinationPosition;
+            this.sourceChunk = sourceChunk;
             this.destinationChunk = destinationChunk;
+            this.sourceTicketHeld = sourceTicketHeld;
             this.destinationTicketHeld = destinationTicketHeld;
         }
     }
@@ -115,6 +119,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         int beforeCount = overworldIndex.entityCount();
         Zombie lifecycleZombie = EntityType.ZOMBIE.create(overworld);
         if (lifecycleZombie == null) {
+            if (!sourceWasAlreadyForced) overworld.setChunkForced(sourceChunk.x, sourceChunk.z, false);
             throw new IllegalStateException("Could not create entity for lifecycle refresh probe");
         }
         BlockPos spawn = overworld.getSharedSpawnPos();
@@ -149,10 +154,12 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 .orElseThrow(() -> new IllegalStateException("Nether spatial index is missing before dimension transfer"));
         Zombie transferZombie = EntityType.ZOMBIE.create(overworld);
         if (transferZombie == null) {
+            if (!sourceWasAlreadyForced) overworld.setChunkForced(sourceChunk.x, sourceChunk.z, false);
             throw new IllegalStateException("Could not create entity for dimension-transfer probe");
         }
         transferZombie.moveTo(spawn.getX() + 2.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
         if (!overworld.addFreshEntity(transferZombie)) {
+            if (!sourceWasAlreadyForced) overworld.setChunkForced(sourceChunk.x, sourceChunk.z, false);
             throw new IllegalStateException("Could not add entity for dimension-transfer probe");
         }
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
@@ -166,6 +173,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         // forced-chunk set and is not equivalent to the command/API-level operation.
         boolean destinationWasAlreadyForced = nether.getForcedChunks().contains(destinationChunk.toLong());
         if (!destinationWasAlreadyForced && !nether.setChunkForced(destinationChunk.x, destinationChunk.z, true)) {
+            if (!sourceWasAlreadyForced) overworld.setChunkForced(sourceChunk.x, sourceChunk.z, false);
             throw new IllegalStateException("Could not force-load destination chunk for dimension-transfer probe: " + destinationChunk);
         }
         nether.getChunkAt(destination);
@@ -176,7 +184,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         return new PendingDimensionTransfer(
                 overworld, nether, overworldIndex, netherIndex, transferZombie.getUUID(),
-                transferZombie, transition, destination, destinationChunk, !destinationWasAlreadyForced);
+                transferZombie, transition, destination, sourceChunk, destinationChunk,
+                !sourceWasAlreadyForced, !destinationWasAlreadyForced);
     }
 
     /**
@@ -192,7 +201,11 @@ public final class ServerLevelSpatialIndexManagerProbe {
             Logger logger) {
         if (pending.movedEntity == null) {
             pending.preparationTicks++;
-            if (!pending.nether.isPositionEntityTicking(pending.destinationPosition)) {
+            boolean sourceEntityTicking = pending.overworld.isPositionEntityTicking(
+                    pending.sourceEntity.blockPosition());
+            boolean destinationEntityTicking = pending.nether.isPositionEntityTicking(
+                    pending.destinationPosition);
+            if (!sourceEntityTicking || !destinationEntityTicking) {
                 if (pending.preparationTicks < 200) {
                     return false;
                 }
@@ -201,7 +214,11 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 releaseDestinationTicket(pending);
                 throw new IllegalStateException("Dimension-transfer destination chunk did not reach entity-ticking status: preparationTicks="
                         + pending.preparationTicks
+                        + " sourceEntityTicking=" + sourceEntityTicking
+                        + " destinationEntityTicking=" + destinationEntityTicking
+                        + " sourceChunk=" + pending.sourceChunk
                         + " destination=" + pending.destinationPosition
+                        + " sourceTicketHeld=" + pending.sourceTicketHeld
                         + " destinationTicketHeld=" + ticketWasHeld
                         + " registrationState={" + registrationState + "}");
             }
