@@ -47,14 +47,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
         if (nether == null) throw new IllegalStateException("Nether ServerLevel is missing from the lifecycle test server");
         BlockPos targetSpawn = nether.getSharedSpawnPos();
         ChunkPos targetChunk = new ChunkPos(targetSpawn);
-        nether.getChunkSource().addRegionTicket(ENTITY_SECTION_PROBE_TICKET, targetChunk, 2, targetChunk);
+        nether.getChunkSource().addRegionTicket(ENTITY_SECTION_PROBE_TICKET, targetChunk, 2, targetChunk, true);
         nether.getChunkAt(targetSpawn);
+        boolean chunkLoaded = nether.hasChunkAt(targetSpawn);
         boolean entitiesLoaded = nether.areEntitiesLoaded(targetChunk.toLong());
-        if (entitiesLoaded) {
-            logger.info("[NFRC-DIMENSION-TARGET-READY] chunk={} chunkLoaded={} entitiesLoaded=true",
-                    targetChunk, nether.hasChunkAt(targetSpawn));
-        }
-        return entitiesLoaded;
+        logger.info("[NFRC-DIMENSION-TARGET-READINESS] stage=prepare chunk={} chunkLoaded={} entitiesLoaded={} loadedChunks={}",
+                targetChunk, chunkLoaded, entitiesLoaded, nether.getChunkSource().getLoadedChunksCount());
+        return chunkLoaded && entitiesLoaded;
     }
 
     public static void releaseTransferTargetTicket(MinecraftServer server) {
@@ -204,6 +203,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
             throw new IllegalStateException("Nether target chunk did not reach a loaded state before transfer");
         }
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+        boolean targetReadyBeforeTransfer = prepareTransferTarget(server, logger);
+        logger.info("[NFRC-DIMENSION-TARGET-READINESS] stage=after-lifecycle-refresh ready={} chunk={} entitiesLoaded={}",
+                targetReadyBeforeTransfer, new ChunkPos(targetSpawn),
+                nether.areEntitiesLoaded(new ChunkPos(targetSpawn).toLong()));
+        if (!targetReadyBeforeTransfer) {
+            throw new IllegalStateException("Destination entity section lost readiness during lifecycle probe before transfer");
+        }
 
         ServerLevelSpatialIndex netherIndex = manager.indexFor(nether)
                 .orElseThrow(() -> new IllegalStateException("Nether spatial index is missing before dimension transfer"));
@@ -247,6 +253,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
         int netherBeforeTransfer = netherIndex.entityCount();
         long overworldGenerationBeforeTransfer = overworldIndex.generation();
         long netherGenerationBeforeTransfer = netherIndex.generation();
+
+        boolean targetReadyImmediatelyBeforeTransfer = nether.areEntitiesLoaded(new ChunkPos(targetSpawn).toLong());
+        logger.info("[NFRC-DIMENSION-TARGET-READINESS] stage=immediately-before-transfer ready={} chunkLoaded={}",
+                targetReadyImmediatelyBeforeTransfer, nether.hasChunkAt(BlockPos.containing(destination)));
+        if (!targetReadyImmediatelyBeforeTransfer) {
+            throw new IllegalStateException("Destination entity section is not ready immediately before changeDimension");
+        }
 
         observedTransferUuid = transferUuid;
         Entity movedEntity;
