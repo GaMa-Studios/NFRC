@@ -335,6 +335,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         private int unloadEventsBefore;
         private int reloadEventsBefore;
         private long generationWhenInitiallyVisible;
+        private long generationWhenUnloaded;
         private long generationWhenReloaded;
         private long generationWhenDiscarded;
 
@@ -353,11 +354,12 @@ public final class ServerLevelSpatialIndexManagerProbe {
         ServerLevelSpatialIndex index = manager.indexFor(level)
                 .orElseThrow(() -> new IllegalStateException("Overworld spatial index is missing before chunk lifecycle probe"));
 
-        ChunkPos chunk = new ChunkPos(64, 64);
-        while (level.getForcedChunks().contains(chunk.toLong())
-                || level.getChunkSource().hasChunk(chunk.x, chunk.z)) {
-            chunk = new ChunkPos(chunk.x + 16, chunk.z + 16);
+        ChunkPos candidate = new ChunkPos(64, 64);
+        while (level.getForcedChunks().contains(candidate.toLong())
+                || level.getChunkSource().hasChunk(candidate.x, candidate.z)) {
+            candidate = new ChunkPos(candidate.x + 16, candidate.z + 16);
         }
+        final ChunkPos chunk = candidate;
 
         int x = chunk.getMiddleBlockX();
         int z = chunk.getMiddleBlockZ();
@@ -455,6 +457,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 boolean unloadRefresh = pending.unloadGenerationAtEvent.get() >= 0
                         && pending.index.generation() > pending.unloadGenerationAtEvent.get();
                 if (unloadObserved && chunkUnloaded && entityAbsent && snapshotAbsent && unloadRefresh) {
+                    pending.generationWhenUnloaded = pending.index.generation();
                     pending.reloadEventsBefore = pending.loadEvents.get();
                     if (!pending.level.setChunkForced(pending.chunk.x, pending.chunk.z, true)) {
                         failChunkLifecycleProbe(pending, "Could not re-force test chunk for reload", "");
@@ -515,7 +518,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     pending.active.set(false);
                     logger.info("[NFRC-SERVERLEVEL-CHUNK-LIFECYCLE-TEST] loadEvents={} unloadEvents={} unloadRefresh=true reloadRefresh=true sameUuid=true objectRecreated=true generationDelta={}+{}",
                             pending.loadEvents.get(), pending.unloadEvents.get(),
-                            pending.generationWhenInitiallyVisible - pending.unloadGenerationAtEvent.get(),
+                            pending.generationWhenUnloaded - pending.unloadGenerationAtEvent.get(),
                             pending.generationWhenReloaded - pending.reloadGenerationAtEvent.get());
                     return true;
                 }
