@@ -201,11 +201,10 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         boolean oldLevelMarkedDirty = manager.hasPendingRefresh(overworld);
         boolean newLevelMarkedDirty = manager.hasPendingRefresh(nether);
-        logger.info("[NFRC-DIMENSION-TRANSFER-DIAGNOSTIC] phase=immediate uuid={} runtimeId={} returnedLevel={} removed={} position={} sameInstance={} returnedAddedToWorld={} sourceAddedToWorld={} sourceRemoved={} sourceLevel={} targetRuntimeLookup={} targetLookup={} targetAllEntities={} sourceLookup={} sourceAllEntities={} oldDirty={} newDirty={}",
+        logger.info("[NFRC-DIMENSION-TRANSFER-DIAGNOSTIC] phase=immediate uuid={} runtimeId={} returnedLevel={} removed={} position={} sameInstance={} returnedRemoved={} sourceRemoved={} sourceLevel={} targetRuntimeLookup={} targetLookup={} targetAllEntities={} sourceLookup={} sourceAllEntities={} oldDirty={} newDirty={}",
                 transferUuid, movedEntity.getId(), movedEntity.level().dimension().location(),
                 movedEntity.isRemoved(), movedEntity.position(), movedEntity == transferZombie,
-                movedEntity.isAddedToWorld(), transferZombie.isAddedToWorld(),
-                transferZombie.isRemoved(), transferZombie.level().dimension().location(),
+                movedEntity.isRemoved(), transferZombie.isRemoved(), transferZombie.level().dimension().location(),
                 nether.getEntity(movedEntity.getId()) != null,
                 nether.getEntity(transferUuid) != null, containsUuid(nether, transferUuid),
                 overworld.getEntity(transferUuid) != null, containsUuid(overworld, transferUuid),
