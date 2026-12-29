@@ -115,6 +115,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
         ServerLevel overworld = server.overworld();
         ServerLevelSpatialIndex overworldIndex = manager.indexFor(overworld)
                 .orElseThrow(() -> new IllegalStateException("Overworld spatial index is missing"));
+        BlockPos spawn = overworld.getSharedSpawnPos();
+        ChunkPos sourceChunk = new ChunkPos(spawn);
+        boolean sourceWasAlreadyForced = overworld.getForcedChunks().contains(sourceChunk.toLong());
+        if (!sourceWasAlreadyForced && !overworld.setChunkForced(sourceChunk.x, sourceChunk.z, true)) {
+            throw new IllegalStateException("Could not force-load source chunk for dimension-transfer probe: " + sourceChunk);
+        }
+        overworld.getChunkAt(spawn);
         long beforeJoin = overworldIndex.generation();
         int beforeCount = overworldIndex.entityCount();
         Zombie lifecycleZombie = EntityType.ZOMBIE.create(overworld);
@@ -122,9 +129,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
             if (!sourceWasAlreadyForced) overworld.setChunkForced(sourceChunk.x, sourceChunk.z, false);
             throw new IllegalStateException("Could not create entity for lifecycle refresh probe");
         }
-        BlockPos spawn = overworld.getSharedSpawnPos();
         lifecycleZombie.moveTo(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
         if (!overworld.addFreshEntity(lifecycleZombie)) {
+            if (!sourceWasAlreadyForced) overworld.setChunkForced(sourceChunk.x, sourceChunk.z, false);
             throw new IllegalStateException("Could not add entity for lifecycle refresh probe");
         }
         boolean joinMarkedDirty = manager.hasPendingRefresh(overworld);
@@ -133,6 +140,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         int afterJoinCount = overworldIndex.entityCount();
         if (afterJoinGeneration != beforeJoin + 1 || afterJoinCount != beforeCount + 1) {
             lifecycleZombie.discard();
+            if (!sourceWasAlreadyForced) overworld.setChunkForced(sourceChunk.x, sourceChunk.z, false);
             throw new IllegalStateException("Entity join lifecycle mismatch: dirty=" + joinMarkedDirty
                     + " generation=" + beforeJoin + "->" + afterJoinGeneration
                     + " entities=" + beforeCount + "->" + afterJoinCount);
@@ -145,6 +153,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         long afterLeaveGeneration = overworldIndex.generation();
         int afterLeaveCount = overworldIndex.entityCount();
         if (afterLeaveGeneration != beforeLeave + 1 || afterLeaveCount != beforeCount) {
+            if (!sourceWasAlreadyForced) overworld.setChunkForced(sourceChunk.x, sourceChunk.z, false);
             throw new IllegalStateException("Entity leave lifecycle mismatch: dirty=" + leaveMarkedDirty
                     + " generation=" + beforeLeave + "->" + afterLeaveGeneration
                     + " entities=" + beforeCount + "->" + afterLeaveCount);
@@ -363,9 +372,15 @@ public final class ServerLevelSpatialIndexManagerProbe {
     }
 
     private static void releaseDestinationTicket(PendingDimensionTransfer pending) {
-        if (!pending.destinationTicketHeld) return;
-        pending.nether.setChunkForced(
-                pending.destinationChunk.x, pending.destinationChunk.z, false);
-        pending.destinationTicketHeld = false;
+        if (pending.destinationTicketHeld) {
+            pending.nether.setChunkForced(
+                    pending.destinationChunk.x, pending.destinationChunk.z, false);
+            pending.destinationTicketHeld = false;
+        }
+        if (pending.sourceTicketHeld) {
+            pending.overworld.setChunkForced(
+                    pending.sourceChunk.x, pending.sourceChunk.z, false);
+            pending.sourceTicketHeld = false;
+        }
     }
 }
