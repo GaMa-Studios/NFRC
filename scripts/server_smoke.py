@@ -163,10 +163,11 @@ def main() -> int:
     saw_serverlevel_spatial_test = False
     saw_spatial_manager_test = False
     saw_spatial_lifecycle_test = False
+    saw_chunk_lifecycle_test = False
 
     try:
         while time.monotonic() < deadline:
-            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test and saw_spatial_manager_test and saw_spatial_lifecycle_test:
+            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test and saw_spatial_manager_test and saw_spatial_lifecycle_test and saw_chunk_lifecycle_test:
                 break
             if runtime_test_deadline is not None and time.monotonic() >= runtime_test_deadline:
                 break
@@ -198,6 +199,8 @@ def main() -> int:
                 saw_spatial_manager_test = True
             if "[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST]" in line and "joinRefresh=true" in line and "leaveRefresh=true" in line and "dimensionTransfer=true" in line and "transferVisibilityTicks=" in line:
                 saw_spatial_lifecycle_test = True
+            if "[NFRC-SERVERLEVEL-CHUNK-LIFECYCLE-TEST]" in line and "unloadRefresh=true" in line and "reloadRefresh=true" in line and "sameUuid=true" in line:
+                saw_chunk_lifecycle_test = True
 
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
@@ -205,7 +208,7 @@ def main() -> int:
                 break
             if "done (" in lowered and "for help" in lowered and not ready:
                 ready = True
-                runtime_test_deadline = time.monotonic() + 30
+                runtime_test_deadline = time.monotonic() + 90
 
         if not ready:
             if saw_eula_error:
@@ -241,8 +244,11 @@ def main() -> int:
         if not saw_spatial_lifecycle_test:
             print("NFRC entity join/leave lifecycle refresh test did not complete.", file=sys.stderr)
             return 1
+        if not saw_chunk_lifecycle_test:
+            print("NFRC real chunk unload/reload lifecycle test did not complete.", file=sys.stderr)
+            return 1
 
-        print("Dedicated server reached the ready state; bytecode fix, damage regression, snapshot lifecycle, entity lifecycle, and per-dimension manager tests passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; bytecode fix, damage regression, snapshot lifecycle, entity lifecycle, dimension transfer, real chunk unload/reload, and per-dimension manager tests passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         shutdown_deadline = time.monotonic() + SHUTDOWN_TIMEOUT_SECONDS
