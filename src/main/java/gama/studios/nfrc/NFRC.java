@@ -31,6 +31,7 @@ public final class NFRC {
     private boolean nestedDamageTriggered;
     private volatile boolean throwDamageOnce;
     private ServerLevelSpatialIndexManagerProbe.PendingDimensionTransfer pendingSpatialTransfer;
+    private ServerLevelSpatialIndexManagerProbe.PendingChunkLifecycle pendingSpatialChunkLifecycle;
     private boolean spatialTransferProbePending;
 
     public NFRC() {
@@ -79,12 +80,19 @@ public final class NFRC {
                     event.getServer(), spatialIndexManager, LOGGER);
             return;
         }
-        if (pendingSpatialTransfer == null) {
+        if (pendingSpatialTransfer != null) {
+            ServerLevelSpatialIndexManagerProbe.PendingDimensionTransfer pending = pendingSpatialTransfer;
+            if (ServerLevelSpatialIndexManagerProbe.verifyDimensionTransfer(pending, spatialIndexManager, LOGGER)) {
+                pendingSpatialTransfer = null;
+                pendingSpatialChunkLifecycle = ServerLevelSpatialIndexManagerProbe.startChunkLifecycleProbe(
+                        event.getServer().overworld(), spatialIndexManager, LOGGER);
+            }
             return;
         }
-        ServerLevelSpatialIndexManagerProbe.PendingDimensionTransfer pending = pendingSpatialTransfer;
-        if (ServerLevelSpatialIndexManagerProbe.verifyDimensionTransfer(pending, spatialIndexManager, LOGGER)) {
-            pendingSpatialTransfer = null;
+        if (pendingSpatialChunkLifecycle != null
+                && ServerLevelSpatialIndexManagerProbe.advanceChunkLifecycleProbe(
+                        pendingSpatialChunkLifecycle, spatialIndexManager, LOGGER)) {
+            pendingSpatialChunkLifecycle = null;
         }
     }
 
