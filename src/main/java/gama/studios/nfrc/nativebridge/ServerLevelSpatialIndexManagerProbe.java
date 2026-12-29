@@ -30,15 +30,19 @@ public final class ServerLevelSpatialIndexManagerProbe {
         private final ServerLevelSpatialIndex overworldIndex;
         private final ServerLevelSpatialIndex netherIndex;
         private final UUID uuid;
-        private final Entity movedEntity;
-        private final int overworldCount;
-        private final int netherCount;
-        private final long overworldGeneration;
-        private final long netherGeneration;
-        private final boolean oldLevelMarkedDirty;
-        private final boolean newLevelMarkedDirty;
+        private final Entity sourceEntity;
+        private final DimensionTransition transition;
+        private final BlockPos destinationPosition;
         private final ChunkPos destinationChunk;
+        private Entity movedEntity;
+        private int overworldCount;
+        private int netherCount;
+        private long overworldGeneration;
+        private long netherGeneration;
+        private boolean oldLevelMarkedDirty;
+        private boolean newLevelMarkedDirty;
         private boolean destinationTicketHeld;
+        private int preparationTicks;
         private int verificationTicks;
 
         private PendingDimensionTransfer(
@@ -47,13 +51,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 ServerLevelSpatialIndex overworldIndex,
                 ServerLevelSpatialIndex netherIndex,
                 UUID uuid,
-                Entity movedEntity,
-                int overworldCount,
-                int netherCount,
-                long overworldGeneration,
-                long netherGeneration,
-                boolean oldLevelMarkedDirty,
-                boolean newLevelMarkedDirty,
+                Entity sourceEntity,
+                DimensionTransition transition,
+                BlockPos destinationPosition,
                 ChunkPos destinationChunk,
                 boolean destinationTicketHeld) {
             this.overworld = overworld;
@@ -61,13 +61,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
             this.overworldIndex = overworldIndex;
             this.netherIndex = netherIndex;
             this.uuid = uuid;
-            this.movedEntity = movedEntity;
-            this.overworldCount = overworldCount;
-            this.netherCount = netherCount;
-            this.overworldGeneration = overworldGeneration;
-            this.netherGeneration = netherGeneration;
-            this.oldLevelMarkedDirty = oldLevelMarkedDirty;
-            this.newLevelMarkedDirty = newLevelMarkedDirty;
+            this.sourceEntity = sourceEntity;
+            this.transition = transition;
+            this.destinationPosition = destinationPosition;
             this.destinationChunk = destinationChunk;
             this.destinationTicketHeld = destinationTicketHeld;
         }
@@ -178,30 +174,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 transferZombie.getYRot(), transferZombie.getXRot(),
                 false, DimensionTransition.PLACE_PORTAL_TICKET);
 
-        UUID transferUuid = transferZombie.getUUID();
-        int overworldBeforeTransfer = overworldIndex.entityCount();
-        int netherBeforeTransfer = netherIndex.entityCount();
-        long overworldGenerationBeforeTransfer = overworldIndex.generation();
-        long netherGenerationBeforeTransfer = netherIndex.generation();
-
-        Entity movedEntity = transferZombie.changeDimension(transition);
-        if (movedEntity == null || movedEntity.level() != nether
-                || !transferUuid.equals(movedEntity.getUUID())) {
-            if (!destinationWasAlreadyForced) {
-                nether.setChunkForced(destinationChunk.x, destinationChunk.z, false);
-            }
-            throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity: result="
-                    + movedEntity + " sourceRemoved=" + transferZombie.isRemoved()
-                    + " destination=" + destinationPosition);
-        }
-
-        boolean oldLevelMarkedDirty = manager.hasPendingRefresh(overworld);
-        boolean newLevelMarkedDirty = manager.hasPendingRefresh(nether);
         return new PendingDimensionTransfer(
-                overworld, nether, overworldIndex, netherIndex, transferUuid, movedEntity,
-                overworldBeforeTransfer, netherBeforeTransfer,
-                overworldGenerationBeforeTransfer, netherGenerationBeforeTransfer,
-                oldLevelMarkedDirty, newLevelMarkedDirty, destinationChunk, !destinationWasAlreadyForced);
+                overworld, nether, overworldIndex, netherIndex, transferZombie.getUUID(),
+                transferZombie, transition, destination, destinationChunk, !destinationWasAlreadyForced);
     }
 
     /**
