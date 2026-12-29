@@ -93,6 +93,8 @@ public final class NFRC {
                 && ServerLevelSpatialIndexManagerProbe.advanceChunkLifecycleProbe(
                         pendingSpatialChunkLifecycle, spatialIndexManager, LOGGER)) {
             pendingSpatialChunkLifecycle = null;
+            ServerLevelSpatialIndexManagerProbe.runRuntimeIdReuseProbe(
+                    event.getServer().overworld(), spatialIndexManager, LOGGER);
         }
     }
 
