@@ -164,10 +164,11 @@ def main() -> int:
     saw_spatial_manager_test = False
     saw_spatial_lifecycle_test = False
     saw_chunk_lifecycle_test = False
+    saw_runtime_id_reuse_test = False
 
     try:
         while time.monotonic() < deadline:
-            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test and saw_spatial_manager_test and saw_spatial_lifecycle_test and saw_chunk_lifecycle_test:
+            if ready and saw_damage_runtime_test and saw_serverlevel_spatial_test and saw_spatial_manager_test and saw_spatial_lifecycle_test and saw_chunk_lifecycle_test and saw_runtime_id_reuse_test:
                 break
             if runtime_test_deadline is not None and time.monotonic() >= runtime_test_deadline:
                 break
@@ -201,6 +202,8 @@ def main() -> int:
                 saw_spatial_lifecycle_test = True
             if "[NFRC-SERVERLEVEL-CHUNK-LIFECYCLE-TEST]" in line and "unloadRefresh=true" in line and "reloadRefresh=true" in line and "sameUuid=true" in line:
                 saw_chunk_lifecycle_test = True
+            if "[NFRC-SERVERLEVEL-RUNTIME-ID-REUSE-TEST]" in line and "sameRuntimeId=true" in line and "staleCandidateRejected=true" in line and "currentCandidateResolved=true" in line:
+                saw_runtime_id_reuse_test = True
 
             lowered = line.lower()
             if "you need to agree to the eula" in lowered:
@@ -247,8 +250,11 @@ def main() -> int:
         if not saw_chunk_lifecycle_test:
             print("NFRC real chunk unload/reload lifecycle test did not complete.", file=sys.stderr)
             return 1
+        if not saw_runtime_id_reuse_test:
+            print("NFRC runtime entity ID reuse guard test did not complete.", file=sys.stderr)
+            return 1
 
-        print("Dedicated server reached the ready state; bytecode fix, damage regression, snapshot lifecycle, entity lifecycle, dimension transfer, real chunk unload/reload, and per-dimension manager tests passed; stopping it via RCON.", flush=True)
+        print("Dedicated server reached the ready state; bytecode fix, damage regression, snapshot lifecycle, entity lifecycle, dimension transfer, real chunk unload/reload, runtime ID reuse guard, and per-dimension manager tests passed; stopping it via RCON.", flush=True)
         stop_via_rcon()
 
         shutdown_deadline = time.monotonic() + SHUTDOWN_TIMEOUT_SECONDS
