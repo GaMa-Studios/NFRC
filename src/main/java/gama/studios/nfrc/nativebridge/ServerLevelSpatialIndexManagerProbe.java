@@ -151,8 +151,18 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
-        // Use vanilla's entity-aware transition constructor. It computes a safe shared-spawn
-        // position for this entity instead of injecting a hand-authored destination position.
+        // Record the target dimension's actual build limits and spawn geometry before
+        // invoking vanilla. This distinguishes a transfer rejection from an invalid destination.
+        BlockPos targetSpawn = nether.getSharedSpawnPos();
+        logger.info("[NFRC-DIMENSION-TARGET-PROBE] targetSpawn={} minBuildY={} maxBuildY={} targetSpawnChunkLoaded={} targetSpawnBlock={} sourcePosition={} sourceCanChangeDimensions={} sourceCanUsePortal={} sourcePassenger={}",
+                targetSpawn, nether.getMinBuildHeight(), nether.getMaxBuildHeight(),
+                nether.hasChunkAt(targetSpawn), nether.getBlockState(targetSpawn),
+                transferZombie.position(),
+                transferZombie.canChangeDimensions(overworld, nether),
+                transferZombie.canUsePortal(false), transferZombie.isPassenger());
+
+        // Keep the entity-aware vanilla transition under test; the diagnostic above records
+        // whether its source-derived destination is valid for the target dimension.
         DimensionTransition transition = new DimensionTransition(
                 nether, transferZombie, DimensionTransition.PLACE_PORTAL_TICKET);
 
