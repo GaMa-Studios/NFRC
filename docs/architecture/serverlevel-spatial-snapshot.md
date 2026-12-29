@@ -97,3 +97,12 @@ The dedicated-server smoke probe now exercises a real far-away Overworld chunk t
 The probe waits for entity-ticking readiness, adds a persistent Armor Stand, and verifies its UUID in both `ServerLevel.getEntity(UUID)` and the native snapshot. It then removes the forced ticket and waits for the actual unload event, absence from the loaded chunk set, UUID lookup, and spatial snapshot, plus a generation advance after the unload event. It re-forces the same chunk, waits for the reload event and entity-ticking readiness, and verifies that the saved entity reappears with the same UUID in the spatial snapshot. Finally it discards the reloaded entity, waits for the removal refresh, and releases the ticket.
 
 Each asynchronous phase has a bounded real-tick timeout. Event listeners become inactive after completion/failure. The probe is enabled only by the dedicated-server runtime test flag and does not alter production chunk-ticket behavior.
+
+
+## Runtime entity ID reuse guard (NFRC-029)
+
+`ServerLevelSpatialIndex.resolveCandidate(Candidate)` resolves a candidate through the current level's runtime-ID lookup only when the live entity still matches the UUID captured in the candidate snapshot, belongs to the same level, and is not removed. This prevents a stale broad-phase candidate from resolving to a different entity after Minecraft reuses the runtime ID.
+
+The dedicated-server probe deterministically exercises the reuse case through the public `Entity.setId(int)` API: it inserts entity A with a chosen unused ID, captures its candidate, removes A and refreshes the snapshot, then inserts entity B with the same runtime ID and a different UUID. The stale candidate must resolve to null, while B's current candidate must resolve to B. The test then removes B and verifies cleanup.
+
+This is a controlled regression test of ID reuse, not a claim that vanilla's monotonically increasing allocator naturally reuses IDs during ordinary short server runs.
