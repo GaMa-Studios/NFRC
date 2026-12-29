@@ -33,6 +33,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         private final Entity sourceEntity;
         private final DimensionTransition transition;
         private final BlockPos destinationPosition;
+        private final ChunkPos sourceChunk;
         private final ChunkPos destinationChunk;
         private Entity movedEntity;
         private int overworldCount;
@@ -41,6 +42,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         private long netherGeneration;
         private boolean oldLevelMarkedDirty;
         private boolean newLevelMarkedDirty;
+        private boolean sourceTicketHeld;
         private boolean destinationTicketHeld;
         private int preparationTicks;
         private int verificationTicks;
