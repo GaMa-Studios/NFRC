@@ -5,6 +5,8 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -34,6 +36,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
         private final long netherGeneration;
         private final boolean oldLevelMarkedDirty;
         private final boolean newLevelMarkedDirty;
+        private final ChunkPos destinationChunk;
+        private boolean destinationTicketHeld;
         private int verificationTicks;
 
         private PendingDimensionTransfer(
@@ -48,7 +52,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 long overworldGeneration,
                 long netherGeneration,
                 boolean oldLevelMarkedDirty,
-                boolean newLevelMarkedDirty) {
+                boolean newLevelMarkedDirty,
+                ChunkPos destinationChunk) {
             this.overworld = overworld;
             this.nether = nether;
             this.overworldIndex = overworldIndex;
@@ -61,6 +66,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
             this.netherGeneration = netherGeneration;
             this.oldLevelMarkedDirty = oldLevelMarkedDirty;
             this.newLevelMarkedDirty = newLevelMarkedDirty;
+            this.destinationChunk = destinationChunk;
+            this.destinationTicketHeld = true;
         }
     }
 
@@ -154,7 +161,12 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         // Use a deterministic destination in the target world's shared-spawn chunk.
         BlockPos destination = nether.getSharedSpawnPos();
+        ChunkPos destinationChunk = new ChunkPos(destination);
         Vec3 destinationPosition = Vec3.atBottomCenterOf(destination);
+        // A synchronous getChunkAt() loads the block chunk but does not retain entity visibility.
+        // Hold a forced ticket across the transfer probe so the target entity section becomes and
+        // remains accessible while the real vanilla insertion and lifecycle events are observed.
+        nether.getChunkSource().addRegionTicket(TicketType.FORCED, destinationChunk, 0, destinationChunk);
         nether.getChunkAt(destination);
         DimensionTransition transition = new DimensionTransition(
                 nether, destinationPosition, Vec3.ZERO,
@@ -181,7 +193,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 overworld, nether, overworldIndex, netherIndex, transferUuid, movedEntity,
                 overworldBeforeTransfer, netherBeforeTransfer,
                 overworldGenerationBeforeTransfer, netherGenerationBeforeTransfer,
-                oldLevelMarkedDirty, newLevelMarkedDirty);
+                oldLevelMarkedDirty, newLevelMarkedDirty, destinationChunk);
     }
 
     /**
@@ -223,9 +235,12 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " returnedEntityRemoved=" + pending.movedEntity.isRemoved()
                     + " targetLookup=" + (targetLookup != null)
                     + " targetSnapshotContains=" + targetSnapshotContains
+                    + " targetTicketHeld=" + pending.destinationTicketHeld
+                    + " newLevelMarkedDirtyAtTransfer=" + pending.newLevelMarkedDirty
                     + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
                     + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
                     + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether));
+            releaseDestinationTicket(pending);
         }
 
         if (!pending.oldLevelMarkedDirty || !pending.newLevelMarkedDirty
@@ -247,6 +262,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
 
         targetLookup.discard();
+        releaseDestinationTicket(pending);
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true transferVisibilityTicks={} generationDelta={}+{}",
                 pending.verificationTicks,
                 pending.overworldIndex.generation() - pending.overworldGeneration,
@@ -254,5 +270,12 @@ public final class ServerLevelSpatialIndexManagerProbe {
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
                 manager.levelCount(pending.overworld.getServer()));
         return true;
+    }
+
+    private static void releaseDestinationTicket(PendingDimensionTransfer pending) {
+        if (!pending.destinationTicketHeld) return;
+        pending.nether.getChunkSource().removeRegionTicket(
+                TicketType.FORCED, pending.destinationChunk, 0, pending.destinationChunk);
+        pending.destinationTicketHeld = false;
     }
 }
