@@ -290,9 +290,25 @@ public final class ServerLevelSpatialIndexManagerProbe {
             boolean entitySectionTicking = entityManager.canPositionTick(pending.destinationChunk);
             boolean chunkLoaded = pending.nether.getChunkSource().hasChunk(
                     pending.destinationChunk.x, pending.destinationChunk.z);
+            boolean forcedChunkRecorded = pending.nether.getForcedChunks().contains(
+                    pending.destinationChunk.toLong());
+            boolean positionTicking = pending.nether.getChunkSource().isPositionTicking(
+                    pending.destinationChunk.toLong());
+            String chunkDebug = pending.nether.getChunkSource().getChunkDebugData(
+                    pending.destinationChunk).replace("\n", "|");
+            Field visibilityField = entityManager.getClass().getDeclaredField("chunkVisibility");
+            visibilityField.setAccessible(true);
+            Object visibilityMap = visibilityField.get(entityManager);
+            Object visibility = visibilityMap.getClass()
+                    .getMethod("get", long.class)
+                    .invoke(visibilityMap, pending.destinationChunk.toLong());
             return "uuidRegistered=" + uuidRegistered
                     + ",entitySectionTicking=" + entitySectionTicking
-                    + ",chunkLoaded=" + chunkLoaded;
+                    + ",visibility=" + visibility
+                    + ",chunkLoaded=" + chunkLoaded
+                    + ",forcedChunkRecorded=" + forcedChunkRecorded
+                    + ",positionTicking=" + positionTicking
+                    + ",chunkDebug=" + chunkDebug;
         } catch (ReflectiveOperationException exception) {
             return "inspectionFailed=" + exception.getClass().getSimpleName() + ":" + exception.getMessage();
         }
