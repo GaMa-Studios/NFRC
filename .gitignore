@@ -1,0 +1,24 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Rust
+/target/
+**/target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Local run data and server files
+/run/
+/runs/
+eula.txt
+server.properties
+
+# Native binaries
+*.dll
+*.so
+*.dylib
