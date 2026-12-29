@@ -4,10 +4,14 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.lang.reflect.Field;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -16,6 +20,8 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import org.slf4j.Logger;
@@ -309,6 +315,237 @@ public final class ServerLevelSpatialIndexManagerProbe {
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
                 manager.levelCount(pending.overworld.getServer()));
         return true;
+    }
+
+    public static final class PendingChunkLifecycle {
+        private final ServerLevel level;
+        private final ServerLevelSpatialIndex index;
+        private final ChunkPos chunk;
+        private final BlockPos position;
+        private final AtomicInteger loadEvents = new AtomicInteger();
+        private final AtomicInteger unloadEvents = new AtomicInteger();
+        private final AtomicLong unloadGenerationAtEvent = new AtomicLong(-1L);
+        private final AtomicLong reloadGenerationAtEvent = new AtomicLong(-1L);
+        private final AtomicBoolean active = new AtomicBoolean(true);
+        private boolean ticketHeld = true;
+        private Entity originalEntity;
+        private UUID uuid;
+        private int phase;
+        private int phaseTicks;
+        private int unloadEventsBefore;
+        private int reloadEventsBefore;
+        private long generationWhenInitiallyVisible;
+        private long generationWhenReloaded;
+        private long generationWhenDiscarded;
+
+        private PendingChunkLifecycle(
+                ServerLevel level, ServerLevelSpatialIndex index, ChunkPos chunk, BlockPos position) {
+            this.level = level;
+            this.index = index;
+            this.chunk = chunk;
+            this.position = position;
+        }
+    }
+
+    /** Starts a real chunk unload/reload test; event listeners only count the exact test chunk. */
+    public static PendingChunkLifecycle startChunkLifecycleProbe(
+            ServerLevel level, ServerLevelSpatialIndexManager manager, Logger logger) {
+        ServerLevelSpatialIndex index = manager.indexFor(level)
+                .orElseThrow(() -> new IllegalStateException("Overworld spatial index is missing before chunk lifecycle probe"));
+
+        ChunkPos chunk = new ChunkPos(64, 64);
+        while (level.getForcedChunks().contains(chunk.toLong())
+                || level.getChunkSource().hasChunk(chunk.x, chunk.z)) {
+            chunk = new ChunkPos(chunk.x + 16, chunk.z + 16);
+        }
+
+        int x = chunk.getMiddleBlockX();
+        int z = chunk.getMiddleBlockZ();
+        int y = Math.max(level.getMinBuildHeight() + 2,
+                level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z));
+        BlockPos position = new BlockPos(x, y, z);
+        PendingChunkLifecycle pending = new PendingChunkLifecycle(level, index, chunk, position);
+
+        NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
+            if (pending.active.get() && event.getLevel() == level
+                    && event.getChunk().getPos().equals(chunk)) {
+                pending.loadEvents.incrementAndGet();
+                if (pending.unloadEvents.get() > 0) {
+                    pending.reloadGenerationAtEvent.set(index.generation());
+                }
+            }
+        });
+        NeoForge.EVENT_BUS.addListener((ChunkEvent.Unload event) -> {
+            if (pending.active.get() && event.getLevel() == level
+                    && event.getChunk().getPos().equals(chunk)) {
+                pending.unloadEvents.incrementAndGet();
+                pending.unloadGenerationAtEvent.set(index.generation());
+            }
+        });
+
+        if (!level.setChunkForced(chunk.x, chunk.z, true)) {
+            pending.active.set(false);
+            throw new IllegalStateException("Could not force-load test chunk for real unload/reload probe: " + chunk);
+        }
+        level.getChunkAt(position);
+        logger.info("[NFRC-CHUNK-LIFECYCLE-START] chunk={} position={} forced=true", chunk, position);
+        return pending;
+    }
+
+    /**
+     * Advances the real chunk lifecycle probe once per server tick.
+     * @return true after unload, reload, snapshot reconciliation, and cleanup all succeed.
+     */
+    public static boolean advanceChunkLifecycleProbe(
+            PendingChunkLifecycle pending,
+            ServerLevelSpatialIndexManager manager,
+            Logger logger) {
+        pending.phaseTicks++;
+        switch (pending.phase) {
+            case 0 -> {
+                if (!pending.level.isPositionEntityTicking(pending.position)
+                        || pending.loadEvents.get() == 0) {
+                    if (pending.phaseTicks >= 200) {
+                        failChunkLifecycleProbe(pending, "Initial chunk did not become entity-ticking",
+                                "loadEvents=" + pending.loadEvents.get()
+                                        + " chunkDebug=" + pending.level.getChunkSource().getChunkDebugData(pending.chunk));
+                    }
+                    return false;
+                }
+
+                Entity entity = EntityType.ARMOR_STAND.create(pending.level);
+                if (entity == null) {
+                    failChunkLifecycleProbe(pending, "Could not create entity for chunk lifecycle probe", "");
+                }
+                entity.moveTo(pending.position.getX() + 0.5, pending.position.getY(),
+                        pending.position.getZ() + 0.5, 0.0F, 0.0F);
+                if (!pending.level.addFreshEntity(entity)) {
+                    failChunkLifecycleProbe(pending, "Could not add entity to test chunk", "");
+                }
+                pending.originalEntity = entity;
+                pending.uuid = entity.getUUID();
+                pending.phase = 1;
+                pending.phaseTicks = 0;
+                return false;
+            }
+            case 1 -> {
+                Entity visible = pending.level.getEntity(pending.uuid);
+                if (visible == pending.originalEntity && pending.index.containsEntity(pending.uuid)) {
+                    pending.generationWhenInitiallyVisible = pending.index.generation();
+                    pending.unloadEventsBefore = pending.unloadEvents.get();
+                    if (!pending.level.setChunkForced(pending.chunk.x, pending.chunk.z, false)) {
+                        failChunkLifecycleProbe(pending, "Could not remove forced ticket to trigger chunk unload", "");
+                    }
+                    pending.ticketHeld = false;
+                    pending.phase = 2;
+                    pending.phaseTicks = 0;
+                    return false;
+                }
+                if (pending.phaseTicks >= 20) {
+                    failChunkLifecycleProbe(pending, "Entity was not visible in initial loaded chunk",
+                            "lookup=" + (visible != null) + " snapshot=" + pending.index.containsEntity(pending.uuid));
+                }
+                return false;
+            }
+            case 2 -> {
+                boolean unloadObserved = pending.unloadEvents.get() > pending.unloadEventsBefore;
+                boolean chunkUnloaded = !pending.level.getChunkSource().hasChunk(pending.chunk.x, pending.chunk.z);
+                boolean entityAbsent = pending.level.getEntity(pending.uuid) == null;
+                boolean snapshotAbsent = !pending.index.containsEntity(pending.uuid);
+                boolean unloadRefresh = pending.unloadGenerationAtEvent.get() >= 0
+                        && pending.index.generation() > pending.unloadGenerationAtEvent.get();
+                if (unloadObserved && chunkUnloaded && entityAbsent && snapshotAbsent && unloadRefresh) {
+                    pending.reloadEventsBefore = pending.loadEvents.get();
+                    if (!pending.level.setChunkForced(pending.chunk.x, pending.chunk.z, true)) {
+                        failChunkLifecycleProbe(pending, "Could not re-force test chunk for reload", "");
+                    }
+                    pending.ticketHeld = true;
+                    pending.level.getChunkAt(pending.position);
+                    pending.phase = 3;
+                    pending.phaseTicks = 0;
+                    return false;
+                }
+                if (pending.phaseTicks >= 200) {
+                    failChunkLifecycleProbe(pending, "Real chunk unload was not fully observed",
+                            "unloadEvents=" + pending.unloadEvents.get()
+                                    + " chunkLoaded=" + !chunkUnloaded
+                                    + " entityPresent=" + !entityAbsent
+                                    + " snapshotContains=" + !snapshotAbsent
+                                    + " generation=" + pending.index.generation()
+                                    + " unloadGenerationAtEvent=" + pending.unloadGenerationAtEvent.get()
+                                    + " chunkDebug=" + pending.level.getChunkSource().getChunkDebugData(pending.chunk));
+                }
+                return false;
+            }
+            case 3 -> {
+                Entity reloaded = pending.level.getEntity(pending.uuid);
+                boolean reloadObserved = pending.loadEvents.get() > pending.reloadEventsBefore;
+                boolean reloadRefresh = pending.reloadGenerationAtEvent.get() >= 0
+                        && pending.index.generation() > pending.reloadGenerationAtEvent.get();
+                if (reloadObserved && pending.level.isPositionEntityTicking(pending.position)
+                        && reloaded != null && pending.index.containsEntity(pending.uuid) && reloadRefresh) {
+                    pending.generationWhenReloaded = pending.index.generation();
+                    if (reloaded == pending.originalEntity) {
+                        failChunkLifecycleProbe(pending, "Chunk reload reused the pre-unload entity object",
+                                "uuid=" + pending.uuid);
+                    }
+                    reloaded.discard();
+                    pending.generationWhenDiscarded = pending.index.generation();
+                    pending.phase = 4;
+                    pending.phaseTicks = 0;
+                    return false;
+                }
+                if (pending.phaseTicks >= 200) {
+                    failChunkLifecycleProbe(pending, "Chunk reload did not restore the saved entity",
+                            "loadEvents=" + pending.loadEvents.get()
+                                    + " reloadObserved=" + reloadObserved
+                                    + " entityPresent=" + (reloaded != null)
+                                    + " snapshotContains=" + pending.index.containsEntity(pending.uuid)
+                                    + " reloadGenerationAtEvent=" + pending.reloadGenerationAtEvent.get()
+                                    + " generation=" + pending.index.generation()
+                                    + " chunkDebug=" + pending.level.getChunkSource().getChunkDebugData(pending.chunk));
+                }
+                return false;
+            }
+            case 4 -> {
+                if (pending.level.getEntity(pending.uuid) == null
+                        && !pending.index.containsEntity(pending.uuid)
+                        && pending.index.generation() > pending.generationWhenDiscarded) {
+                    releaseChunkLifecycleTicket(pending);
+                    pending.active.set(false);
+                    logger.info("[NFRC-SERVERLEVEL-CHUNK-LIFECYCLE-TEST] loadEvents={} unloadEvents={} unloadRefresh=true reloadRefresh=true sameUuid=true objectRecreated=true generationDelta={}+{}",
+                            pending.loadEvents.get(), pending.unloadEvents.get(),
+                            pending.generationWhenInitiallyVisible - pending.unloadGenerationAtEvent.get(),
+                            pending.generationWhenReloaded - pending.reloadGenerationAtEvent.get());
+                    return true;
+                }
+                if (pending.phaseTicks >= 20) {
+                    failChunkLifecycleProbe(pending, "Discarded reloaded entity remained in the spatial snapshot",
+                            "lookup=" + (pending.level.getEntity(pending.uuid) != null)
+                                    + " snapshotContains=" + pending.index.containsEntity(pending.uuid)
+                                    + " generation=" + pending.index.generation()
+                                    + " discardGeneration=" + pending.generationWhenDiscarded);
+                }
+                return false;
+            }
+            default -> throw new IllegalStateException("Unknown chunk lifecycle probe phase: " + pending.phase);
+        }
+    }
+
+    private static void failChunkLifecycleProbe(PendingChunkLifecycle pending, String message, String details) {
+        releaseChunkLifecycleTicket(pending);
+        pending.active.set(false);
+        Entity entity = pending.uuid == null ? null : pending.level.getEntity(pending.uuid);
+        if (entity != null) entity.discard();
+        throw new IllegalStateException(message + ": chunk=" + pending.chunk + " phase=" + pending.phase
+                + " phaseTicks=" + pending.phaseTicks + " " + details);
+    }
+
+    private static void releaseChunkLifecycleTicket(PendingChunkLifecycle pending) {
+        if (pending.ticketHeld) {
+            pending.level.setChunkForced(pending.chunk.x, pending.chunk.z, false);
+            pending.ticketHeld = false;
+        }
     }
 
     private static String destinationRegistrationState(PendingDimensionTransfer pending) {
