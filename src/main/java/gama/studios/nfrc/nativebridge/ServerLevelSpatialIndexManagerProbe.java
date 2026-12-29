@@ -321,7 +321,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         private final ServerLevel level;
         private final ServerLevelSpatialIndex index;
         private final ChunkPos chunk;
-        private final BlockPos position;
+        private BlockPos position;
         private final AtomicInteger loadEvents = new AtomicInteger();
         private final AtomicInteger unloadEvents = new AtomicInteger();
         private final AtomicLong unloadGenerationAtEvent = new AtomicLong(-1L);
@@ -363,9 +363,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         int x = chunk.getMiddleBlockX();
         int z = chunk.getMiddleBlockZ();
-        int y = Math.max(level.getMinBuildHeight() + 2,
-                level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z));
-        BlockPos position = new BlockPos(x, y, z);
+        // Do not query the heightmap yet: that could load the chunk before the Load listener is attached.
+        BlockPos position = new BlockPos(x, level.getSharedSpawnPos().getY(), z);
         PendingChunkLifecycle pending = new PendingChunkLifecycle(level, index, chunk, position);
 
         NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
@@ -414,6 +413,12 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     }
                     return false;
                 }
+
+                int x = pending.chunk.getMiddleBlockX();
+                int z = pending.chunk.getMiddleBlockZ();
+                int y = Math.max(pending.level.getMinBuildHeight() + 2,
+                        pending.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z));
+                pending.position = new BlockPos(x, y, z);
 
                 Entity entity = EntityType.ARMOR_STAND.create(pending.level);
                 if (entity == null) {
