@@ -1,6 +1,7 @@
 package gama.studios.nfrc.nativebridge;
 
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.UUID;
@@ -9,6 +10,7 @@ import net.minecraft.world.level.ChunkPos;
 import java.lang.reflect.Field;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
@@ -23,6 +25,8 @@ import org.slf4j.Logger;
 /** Opt-in runtime checks for per-dimension native index ownership and lifecycle behavior. */
 public final class ServerLevelSpatialIndexManagerProbe {
     private static volatile UUID observedTransferUuid;
+    private static final TicketType<ChunkPos> ENTITY_SECTION_PROBE_TICKET =
+            TicketType.create("nfrc_entity_section_probe", Comparator.comparingLong(ChunkPos::toLong));
 
     private ServerLevelSpatialIndexManagerProbe() {}
 
@@ -32,6 +36,32 @@ public final class ServerLevelSpatialIndexManagerProbe {
             logger.info("[NFRC-DIMENSION-ENTITY-JOIN] uuid={} level={} canceled={} removed={}",
                     expected, event.getLevel().dimension().location(), event.isCanceled(), event.getEntity().isRemoved());
         }
+    }
+
+    /**
+     * Keeps the destination chunk at FULL status and gives the persistent entity-section
+     * manager real server ticks to finish loading its entity data before teleport begins.
+     */
+    public static boolean prepareTransferTarget(MinecraftServer server, Logger logger) {
+        ServerLevel nether = server.getLevel(Level.NETHER);
+        if (nether == null) throw new IllegalStateException("Nether ServerLevel is missing from the lifecycle test server");
+        BlockPos targetSpawn = nether.getSharedSpawnPos();
+        ChunkPos targetChunk = new ChunkPos(targetSpawn);
+        nether.getChunkSource().addRegionTicket(ENTITY_SECTION_PROBE_TICKET, targetChunk, 2, targetChunk);
+        nether.getChunkAt(targetSpawn);
+        boolean entitiesLoaded = nether.areEntitiesLoaded(targetChunk.toLong());
+        if (entitiesLoaded) {
+            logger.info("[NFRC-DIMENSION-TARGET-READY] chunk={} chunkLoaded={} entitiesLoaded=true",
+                    targetChunk, nether.hasChunkAt(targetSpawn));
+        }
+        return entitiesLoaded;
+    }
+
+    public static void releaseTransferTargetTicket(MinecraftServer server) {
+        ServerLevel nether = server.getLevel(Level.NETHER);
+        if (nether == null) return;
+        ChunkPos targetChunk = new ChunkPos(nether.getSharedSpawnPos());
+        nether.getChunkSource().removeRegionTicket(ENTITY_SECTION_PROBE_TICKET, targetChunk, 2, targetChunk);
     }
 
     private static boolean isKnownUuid(ServerLevel level, UUID uuid) {
@@ -330,6 +360,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 pending.netherIndex.generation() - pending.netherGeneration);
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-MANAGER-TEST] dimensions={} isolated=true unloadReload=true",
                 manager.levelCount(pending.overworld.getServer()));
+        releaseTransferTargetTicket(pending.overworld.getServer());
         return true;
     }
 }
