@@ -556,6 +556,80 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
     }
 
+    /** Deterministically reuses a runtime ID and verifies UUID-based stale-candidate rejection. */
+    public static void runRuntimeIdReuseProbe(
+            ServerLevel level, ServerLevelSpatialIndexManager manager, Logger logger) {
+        ServerLevelSpatialIndex index = manager.indexFor(level)
+                .orElseThrow(() -> new IllegalStateException("Overworld spatial index is missing before runtime ID reuse probe"));
+        int reusedId = Integer.MAX_VALUE - 12345;
+        if (level.getEntity(reusedId) != null) {
+            throw new IllegalStateException("Chosen runtime entity ID is already in use: " + reusedId);
+        }
+
+        BlockPos spawn = level.getSharedSpawnPos();
+        Entity first = EntityType.ARMOR_STAND.create(level);
+        if (first == null) throw new IllegalStateException("Could not create first entity for runtime ID reuse probe");
+        first.moveTo(spawn.getX() + 4.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
+        first.setId(reusedId);
+        if (!level.addFreshEntity(first)) {
+            throw new IllegalStateException("Could not add first entity with controlled runtime ID " + reusedId);
+        }
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, level.getServer()));
+
+        ServerLevelSpatialIndex.Candidate staleCandidate = index.query(java.util.List.of(first.getBoundingBox()))
+                .stream()
+                .filter(candidate -> first.getUUID().equals(candidate.entityUuid()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("First entity was not indexed before runtime ID reuse"));
+        if (staleCandidate.entityId() != reusedId || index.resolveCandidate(staleCandidate) != first) {
+            throw new IllegalStateException("First runtime ID candidate did not resolve to its original entity");
+        }
+        UUID firstUuid = first.getUUID();
+
+        first.discard();
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, level.getServer()));
+        if (level.getEntity(reusedId) != null || index.containsEntity(firstUuid)) {
+            throw new IllegalStateException("First entity was not fully removed before runtime ID reuse");
+        }
+
+        Entity second = EntityType.ARMOR_STAND.create(level);
+        if (second == null) throw new IllegalStateException("Could not create replacement entity for runtime ID reuse probe");
+        second.moveTo(spawn.getX() + 4.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
+        second.setId(reusedId);
+        if (!level.addFreshEntity(second)) {
+            throw new IllegalStateException("Could not add replacement entity with reused runtime ID " + reusedId);
+        }
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, level.getServer()));
+
+        if (level.getEntity(reusedId) != second || firstUuid.equals(second.getUUID())) {
+            second.discard();
+            throw new IllegalStateException("Runtime ID was not reused by a distinct entity identity");
+        }
+        ServerLevelSpatialIndex.Candidate currentCandidate = index.query(java.util.List.of(second.getBoundingBox()))
+                .stream()
+                .filter(candidate -> second.getUUID().equals(candidate.entityUuid()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Replacement entity was not indexed after runtime ID reuse"));
+
+        if (currentCandidate.entityId() != reusedId || index.resolveCandidate(staleCandidate) != null
+                || index.resolveCandidate(currentCandidate) != second) {
+            second.discard();
+            throw new IllegalStateException("UUID guard failed for stale/current runtime ID candidates: staleResolved="
+                    + (index.resolveCandidate(staleCandidate) != null)
+                    + " currentResolved=" + (index.resolveCandidate(currentCandidate) != null));
+        }
+
+        UUID secondUuid = second.getUUID();
+        second.discard();
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, level.getServer()));
+        if (level.getEntity(reusedId) != null || index.containsEntity(secondUuid)) {
+            throw new IllegalStateException("Replacement entity remained after runtime ID reuse cleanup");
+        }
+
+        logger.info("[NFRC-SERVERLEVEL-RUNTIME-ID-REUSE-TEST] reusedId={} sameRuntimeId=true differentUuid=true staleCandidateRejected=true currentCandidateResolved=true",
+                reusedId);
+    }
+
     private static String destinationRegistrationState(PendingDimensionTransfer pending) {
         try {
             Field field = ServerLevel.class.getDeclaredField("entityManager");
