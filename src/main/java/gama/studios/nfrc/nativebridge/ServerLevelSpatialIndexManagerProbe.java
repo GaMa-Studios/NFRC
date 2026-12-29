@@ -190,6 +190,56 @@ public final class ServerLevelSpatialIndexManagerProbe {
             PendingDimensionTransfer pending,
             ServerLevelSpatialIndexManager manager,
             Logger logger) {
+        if (pending.movedEntity == null) {
+            pending.preparationTicks++;
+            if (!pending.nether.isPositionEntityTicking(pending.destinationPosition)) {
+                if (pending.preparationTicks < 200) {
+                    return false;
+                }
+                boolean ticketWasHeld = pending.destinationTicketHeld;
+                String registrationState = destinationRegistrationState(pending);
+                releaseDestinationTicket(pending);
+                throw new IllegalStateException("Dimension-transfer destination chunk did not reach entity-ticking status: preparationTicks="
+                        + pending.preparationTicks
+                        + " destination=" + pending.destinationPosition
+                        + " destinationTicketHeld=" + ticketWasHeld
+                        + " registrationState={" + registrationState + "}");
+            }
+
+            if (pending.overworld.getEntity(pending.uuid) != pending.sourceEntity
+                    || !pending.overworldIndex.containsEntity(pending.uuid)) {
+                releaseDestinationTicket(pending);
+                throw new IllegalStateException("Dimension-transfer source entity disappeared before destination readiness: uuid="
+                        + pending.uuid + " sourceLookup=" + (pending.overworld.getEntity(pending.uuid) != null)
+                        + " sourceSnapshotContains=" + pending.overworldIndex.containsEntity(pending.uuid));
+            }
+
+            pending.overworldCount = pending.overworldIndex.entityCount();
+            pending.netherCount = pending.netherIndex.entityCount();
+            pending.overworldGeneration = pending.overworldIndex.generation();
+            pending.netherGeneration = pending.netherIndex.generation();
+
+            Entity movedEntity;
+            try {
+                movedEntity = pending.sourceEntity.changeDimension(pending.transition);
+            } catch (RuntimeException exception) {
+                releaseDestinationTicket(pending);
+                throw exception;
+            }
+            if (movedEntity == null || movedEntity.level() != pending.nether
+                    || !pending.uuid.equals(movedEntity.getUUID())) {
+                releaseDestinationTicket(pending);
+                throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity: result="
+                        + movedEntity + " sourceRemoved=" + pending.sourceEntity.isRemoved()
+                        + " destination=" + pending.destinationPosition);
+            }
+
+            pending.movedEntity = movedEntity;
+            pending.oldLevelMarkedDirty = manager.hasPendingRefresh(pending.overworld);
+            pending.newLevelMarkedDirty = manager.hasPendingRefresh(pending.nether);
+            return false;
+        }
+
         pending.verificationTicks++;
         boolean oldLookup = pending.overworld.getEntity(pending.uuid) != null;
         Entity targetLookup = pending.nether.getEntity(pending.uuid);
