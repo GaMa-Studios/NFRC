@@ -54,7 +54,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 long netherGeneration,
                 boolean oldLevelMarkedDirty,
                 boolean newLevelMarkedDirty,
-                ChunkPos destinationChunk) {
+                ChunkPos destinationChunk,
+                boolean destinationTicketHeld) {
             this.overworld = overworld;
             this.nether = nether;
             this.overworldIndex = overworldIndex;
@@ -68,7 +69,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
             this.oldLevelMarkedDirty = oldLevelMarkedDirty;
             this.newLevelMarkedDirty = newLevelMarkedDirty;
             this.destinationChunk = destinationChunk;
-            this.destinationTicketHeld = true;
+            this.destinationTicketHeld = destinationTicketHeld;
         }
     }
 
@@ -164,10 +165,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
         BlockPos destination = nether.getSharedSpawnPos();
         ChunkPos destinationChunk = new ChunkPos(destination);
         Vec3 destinationPosition = Vec3.atBottomCenterOf(destination);
-        // A synchronous getChunkAt() loads the block chunk but does not retain entity visibility.
-        // Hold a forced ticket across the transfer probe so the target entity section becomes and
-        // remains accessible while the real vanilla insertion and lifecycle events are observed.
-        nether.getChunkSource().updateChunkForced(destinationChunk, true);
+        // setChunkForced updates both ForcedChunksSavedData and the chunk ticket manager.
+        // Calling ServerChunkCache.updateChunkForced directly bypasses the world's persisted
+        // forced-chunk set and is not equivalent to the command/API-level operation.
+        boolean destinationWasAlreadyForced = nether.getForcedChunks().contains(destinationChunk.toLong());
+        if (!destinationWasAlreadyForced && !nether.setChunkForced(destinationChunk.x, destinationChunk.z, true)) {
+            throw new IllegalStateException("Could not force-load destination chunk for dimension-transfer probe: " + destinationChunk);
+        }
         nether.getChunkAt(destination);
         DimensionTransition transition = new DimensionTransition(
                 nether, destinationPosition, Vec3.ZERO,
@@ -183,7 +187,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
         Entity movedEntity = transferZombie.changeDimension(transition);
         if (movedEntity == null || movedEntity.level() != nether
                 || !transferUuid.equals(movedEntity.getUUID())) {
-            nether.getChunkSource().updateChunkForced(destinationChunk, false);
+            if (!destinationWasAlreadyForced) {
+                nether.setChunkForced(destinationChunk.x, destinationChunk.z, false);
+            }
             throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity: result="
                     + movedEntity + " sourceRemoved=" + transferZombie.isRemoved()
                     + " destination=" + destinationPosition);
@@ -195,7 +201,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 overworld, nether, overworldIndex, netherIndex, transferUuid, movedEntity,
                 overworldBeforeTransfer, netherBeforeTransfer,
                 overworldGenerationBeforeTransfer, netherGenerationBeforeTransfer,
-                oldLevelMarkedDirty, newLevelMarkedDirty, destinationChunk);
+                oldLevelMarkedDirty, newLevelMarkedDirty, destinationChunk, !destinationWasAlreadyForced);
     }
 
     /**
@@ -316,7 +322,8 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
     private static void releaseDestinationTicket(PendingDimensionTransfer pending) {
         if (!pending.destinationTicketHeld) return;
-        pending.nether.getChunkSource().updateChunkForced(pending.destinationChunk, false);
+        pending.nether.setChunkForced(
+                pending.destinationChunk.x, pending.destinationChunk.z, false);
         pending.destinationTicketHeld = false;
     }
 }
