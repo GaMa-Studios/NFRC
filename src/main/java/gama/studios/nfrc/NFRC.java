@@ -14,6 +14,7 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
@@ -61,6 +62,7 @@ public final class NFRC {
         if ("1".equals(System.getenv("NFRC_TEST_SPATIAL"))) {
             NeoForge.EVENT_BUS.addListener(this::runServerLevelSpatialSnapshotTest);
             NeoForge.EVENT_BUS.addListener(this::verifyServerLevelSpatialTransfer);
+            NeoForge.EVENT_BUS.addListener(this::observeTransferEntityJoin);
             LOGGER.info("NFRC ServerLevel spatial snapshot runtime test is enabled.");
         }
     }
@@ -70,6 +72,10 @@ public final class NFRC {
         // Start the cross-dimension transfer only after the server has entered its tick loop.
         // ServerStartedEvent is fired during startup, before the first normal world tick.
         spatialTransferProbePending = true;
+    }
+
+    private void observeTransferEntityJoin(EntityJoinLevelEvent event) {
+        ServerLevelSpatialIndexManagerProbe.observeEntityJoin(event, LOGGER);
     }
 
     private void verifyServerLevelSpatialTransfer(ServerTickEvent.Post event) {
