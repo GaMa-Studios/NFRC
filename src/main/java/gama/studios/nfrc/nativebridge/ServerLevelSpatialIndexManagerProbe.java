@@ -8,7 +8,6 @@ import java.lang.reflect.Field;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -168,7 +167,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         // A synchronous getChunkAt() loads the block chunk but does not retain entity visibility.
         // Hold a forced ticket across the transfer probe so the target entity section becomes and
         // remains accessible while the real vanilla insertion and lifecycle events are observed.
-        nether.getChunkSource().addRegionTicket(TicketType.FORCED, destinationChunk, 0, destinationChunk);
+        nether.getChunkSource().updateChunkForced(destinationChunk, true);
         nether.getChunkAt(destination);
         DimensionTransition transition = new DimensionTransition(
                 nether, destinationPosition, Vec3.ZERO,
@@ -184,7 +183,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         Entity movedEntity = transferZombie.changeDimension(transition);
         if (movedEntity == null || movedEntity.level() != nether
                 || !transferUuid.equals(movedEntity.getUUID())) {
-            nether.getChunkSource().removeRegionTicket(TicketType.FORCED, destinationChunk, 0, destinationChunk);
+            nether.getChunkSource().updateChunkForced(destinationChunk, false);
             throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity: result="
                     + movedEntity + " sourceRemoved=" + transferZombie.isRemoved()
                     + " destination=" + destinationPosition);
@@ -301,8 +300,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
     private static void releaseDestinationTicket(PendingDimensionTransfer pending) {
         if (!pending.destinationTicketHeld) return;
-        pending.nether.getChunkSource().removeRegionTicket(
-                TicketType.FORCED, pending.destinationChunk, 0, pending.destinationChunk);
+        pending.nether.getChunkSource().updateChunkForced(pending.destinationChunk, false);
         pending.destinationTicketHeld = false;
     }
 }
