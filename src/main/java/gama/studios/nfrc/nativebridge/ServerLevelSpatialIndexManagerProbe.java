@@ -10,6 +10,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -139,6 +141,15 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " entities=" + beforeCount + "->" + afterLeaveCount);
         }
 
+        // A non-player entity transfer does not synchronously wait for an unloaded target
+        // entity section. Prepare a real FULL target chunk before testing membership callbacks.
+        BlockPos targetSpawn = nether.getSharedSpawnPos();
+        nether.getChunkAt(targetSpawn);
+        if (!nether.hasChunkAt(targetSpawn)) {
+            throw new IllegalStateException("Nether target chunk did not reach a loaded state before transfer");
+        }
+        manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
+
         ServerLevelSpatialIndex netherIndex = manager.indexFor(nether)
                 .orElseThrow(() -> new IllegalStateException("Nether spatial index is missing before dimension transfer"));
         Zombie transferZombie = EntityType.ZOMBIE.create(overworld);
@@ -151,20 +162,28 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
 
-        // Record the target dimension's actual build limits and spawn geometry before
-        // invoking vanilla. This distinguishes a transfer rejection from an invalid destination.
-        BlockPos targetSpawn = nether.getSharedSpawnPos();
-        logger.info("[NFRC-DIMENSION-TARGET-PROBE] targetSpawn={} minBuildY={} maxBuildY={} targetSpawnChunkLoaded={} targetSpawnBlock={} sourcePosition={} sourceCanChangeDimensions={} sourceCanUsePortal={} sourcePassenger={}",
-                targetSpawn, nether.getMinBuildHeight(), nether.getMaxBuildHeight(),
-                nether.hasChunkAt(targetSpawn), nether.getBlockState(targetSpawn),
+        int destinationX = targetSpawn.getX();
+        int destinationZ = targetSpawn.getZ();
+        int destinationY = nether.getHeight(
+                Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, destinationX, destinationZ);
+        destinationY = Math.max(nether.getMinBuildHeight() + 1,
+                Math.min(nether.getMaxBuildHeight() - 2, destinationY));
+        Vec3 destination = new Vec3(destinationX + 0.5, destinationY, destinationZ + 0.5);
+        logger.info("[NFRC-DIMENSION-TARGET-PROBE] targetSpawn={} destination={} minBuildY={} maxBuildY={} targetChunkLoaded={} destinationBlock={} floorBlock={} sourcePosition={} sourceCanChangeDimensions={} sourceCanUsePortal={} sourcePassenger={}",
+                targetSpawn, destination, nether.getMinBuildHeight(), nether.getMaxBuildHeight(),
+                nether.hasChunkAt(BlockPos.containing(destination)),
+                nether.getBlockState(BlockPos.containing(destination)),
+                nether.getBlockState(BlockPos.containing(destination).below()),
                 transferZombie.position(),
                 transferZombie.canChangeDimensions(overworld, nether),
                 transferZombie.canUsePortal(false), transferZombie.isPassenger());
 
-        // Keep the entity-aware vanilla transition under test; the diagnostic above records
-        // whether its source-derived destination is valid for the target dimension.
+        // Use the vanilla transition pipeline with an explicitly prepared, loaded destination.
+        // This isolates entity-section insertion and lifecycle notifications from async chunk IO.
         DimensionTransition transition = new DimensionTransition(
-                nether, transferZombie, DimensionTransition.PLACE_PORTAL_TICKET);
+                nether, destination, transferZombie.getDeltaMovement(),
+                transferZombie.getYRot(), transferZombie.getXRot(), false,
+                DimensionTransition.PLACE_PORTAL_TICKET);
 
         UUID transferUuid = transferZombie.getUUID();
         int overworldBeforeTransfer = overworldIndex.entityCount();
