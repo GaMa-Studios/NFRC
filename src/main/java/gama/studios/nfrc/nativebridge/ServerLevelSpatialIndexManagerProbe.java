@@ -182,6 +182,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         Entity movedEntity = transferZombie.changeDimension(transition);
         if (movedEntity == null || movedEntity.level() != nether
                 || !transferUuid.equals(movedEntity.getUUID())) {
+            nether.getChunkSource().removeRegionTicket(TicketType.FORCED, destinationChunk, 0, destinationChunk);
             throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity: result="
                     + movedEntity + " sourceRemoved=" + transferZombie.isRemoved()
                     + " destination=" + destinationPosition);
@@ -217,6 +218,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
         // Transfer correctness is keyed by UUID, not by a global entity-count delta.
         boolean sourceStateValid = !oldLookup && sourceSnapshotRemoved;
         if (!sourceStateValid) {
+            releaseDestinationTicket(pending);
             throw new IllegalStateException("Dimension-transfer source lifecycle mismatch: tick="
                     + pending.verificationTicks
                     + " oldLookup=" + oldLookup
@@ -229,6 +231,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
             if (pending.verificationTicks < 20) {
                 return false;
             }
+            releaseDestinationTicket(pending);
             throw new IllegalStateException("Dimension-transfer destination insertion timed out: ticks="
                     + pending.verificationTicks
                     + " returnedEntityLevel=" + pending.movedEntity.level().dimension().location()
@@ -240,7 +243,6 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
                     + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
                     + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether));
-            releaseDestinationTicket(pending);
         }
 
         if (!pending.oldLevelMarkedDirty || !pending.newLevelMarkedDirty
@@ -250,6 +252,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 || targetLookup.level() != pending.nether
                 || pending.movedEntity.isRemoved()) {
             targetLookup.discard();
+            releaseDestinationTicket(pending);
             throw new IllegalStateException("Dimension-transfer lifecycle mismatch after destination insertion: ticks="
                     + pending.verificationTicks
                     + " oldDirty=" + pending.oldLevelMarkedDirty + " newDirty=" + pending.newLevelMarkedDirty
