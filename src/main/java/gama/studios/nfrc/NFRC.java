@@ -33,6 +33,7 @@ public final class NFRC {
     private volatile boolean throwDamageOnce;
     private ServerLevelSpatialIndexManagerProbe.PendingDimensionTransfer pendingSpatialTransfer;
     private boolean spatialTransferProbePending;
+    private int spatialTransferReadinessTicks;
 
     public NFRC() {
         NativeBridge.initialize(LOGGER);
@@ -80,6 +81,17 @@ public final class NFRC {
 
     private void verifyServerLevelSpatialTransfer(ServerTickEvent.Post event) {
         if (spatialTransferProbePending) {
+            spatialTransferReadinessTicks++;
+            if (!ServerLevelSpatialIndexManagerProbe.prepareTransferTarget(event.getServer(), LOGGER)) {
+                if (spatialTransferReadinessTicks >= 100) {
+                    throw new IllegalStateException("Destination entity section did not become ready within 100 server ticks");
+                }
+                if (spatialTransferReadinessTicks == 1 || spatialTransferReadinessTicks % 20 == 0) {
+                    LOGGER.info("[NFRC-DIMENSION-TARGET-WAIT] ticks={} targetChunkLoadedButEntitiesNotReady=true",
+                            spatialTransferReadinessTicks);
+                }
+                return;
+            }
             spatialTransferProbePending = false;
             pendingSpatialTransfer = ServerLevelSpatialIndexManagerProbe.run(
                     event.getServer(), spatialIndexManager, LOGGER);
