@@ -5,6 +5,8 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import java.lang.reflect.Field;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -20,7 +22,30 @@ import org.slf4j.Logger;
 
 /** Opt-in runtime checks for per-dimension native index ownership and lifecycle behavior. */
 public final class ServerLevelSpatialIndexManagerProbe {
+    private static volatile UUID observedTransferUuid;
+
     private ServerLevelSpatialIndexManagerProbe() {}
+
+    public static void observeEntityJoin(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event, Logger logger) {
+        UUID expected = observedTransferUuid;
+        if (expected != null && expected.equals(event.getEntity().getUUID())) {
+            logger.info("[NFRC-DIMENSION-ENTITY-JOIN] uuid={} level={} canceled={} removed={}",
+                    expected, event.getLevel().dimension().location(), event.isCanceled(), event.getEntity().isRemoved());
+        }
+    }
+
+    private static boolean isKnownUuid(ServerLevel level, UUID uuid) {
+        try {
+            Field managerField = ServerLevel.class.getDeclaredField("entityManager");
+            managerField.setAccessible(true);
+            Object entityManager = managerField.get(level);
+            Field knownUuidsField = entityManager.getClass().getDeclaredField("knownUuids");
+            knownUuidsField.setAccessible(true);
+            return ((Set<?>) knownUuidsField.get(entityManager)).contains(uuid);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Could not inspect target entity manager UUID registry", exception);
+        }
+    }
 
     public static final class PendingDimensionTransfer {
         private final ServerLevel overworld;
@@ -169,9 +194,11 @@ public final class ServerLevelSpatialIndexManagerProbe {
         destinationY = Math.max(nether.getMinBuildHeight() + 1,
                 Math.min(nether.getMaxBuildHeight() - 2, destinationY));
         Vec3 destination = new Vec3(destinationX + 0.5, destinationY, destinationZ + 0.5);
-        logger.info("[NFRC-DIMENSION-TARGET-PROBE] targetSpawn={} destination={} minBuildY={} maxBuildY={} targetChunkLoaded={} destinationBlock={} floorBlock={} sourcePosition={} sourceCanChangeDimensions={} sourceCanUsePortal={} sourcePassenger={}",
+        logger.info("[NFRC-DIMENSION-TARGET-PROBE] targetSpawn={} destination={} minBuildY={} maxBuildY={} targetChunkLoaded={} targetEntitiesLoaded={} targetKnownUuidBefore={} destinationBlock={} floorBlock={} sourcePosition={} sourceCanChangeDimensions={} sourceCanUsePortal={} sourcePassenger={}",
                 targetSpawn, destination, nether.getMinBuildHeight(), nether.getMaxBuildHeight(),
                 nether.hasChunkAt(BlockPos.containing(destination)),
+                nether.areEntitiesLoaded(new ChunkPos(targetSpawn).toLong()),
+                isKnownUuid(nether, transferZombie.getUUID()),
                 nether.getBlockState(BlockPos.containing(destination)),
                 nether.getBlockState(BlockPos.containing(destination).below()),
                 transferZombie.position(),
@@ -191,7 +218,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
         long overworldGenerationBeforeTransfer = overworldIndex.generation();
         long netherGenerationBeforeTransfer = netherIndex.generation();
 
-        Entity movedEntity = transferZombie.changeDimension(transition);
+        observedTransferUuid = transferUuid;
+        Entity movedEntity;
+        try {
+            movedEntity = transferZombie.changeDimension(transition);
+        } finally {
+            observedTransferUuid = null;
+        }
         if (movedEntity == null || movedEntity.level() != nether
                 || !transferUuid.equals(movedEntity.getUUID())) {
             throw new IllegalStateException("Vanilla entity dimension transfer did not return the expected entity: result="
@@ -201,12 +234,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         boolean oldLevelMarkedDirty = manager.hasPendingRefresh(overworld);
         boolean newLevelMarkedDirty = manager.hasPendingRefresh(nether);
-        logger.info("[NFRC-DIMENSION-TRANSFER-DIAGNOSTIC] phase=immediate uuid={} runtimeId={} returnedLevel={} removed={} position={} sameInstance={} returnedRemoved={} sourceRemoved={} sourceLevel={} targetRuntimeLookup={} targetLookup={} targetAllEntities={} sourceLookup={} sourceAllEntities={} oldDirty={} newDirty={}",
+        logger.info("[NFRC-DIMENSION-TRANSFER-DIAGNOSTIC] phase=immediate uuid={} runtimeId={} returnedLevel={} removed={} position={} sameInstance={} returnedRemoved={} sourceRemoved={} sourceLevel={} targetRuntimeLookup={} targetLookup={} targetAllEntities={} targetEntitiesLoaded={} targetKnownUuidAfter={} sourceLookup={} sourceAllEntities={} oldDirty={} newDirty={}",
                 transferUuid, movedEntity.getId(), movedEntity.level().dimension().location(),
                 movedEntity.isRemoved(), movedEntity.position(), movedEntity == transferZombie,
                 movedEntity.isRemoved(), transferZombie.isRemoved(), transferZombie.level().dimension().location(),
                 nether.getEntity(movedEntity.getId()) != null,
                 nether.getEntity(transferUuid) != null, containsUuid(nether, transferUuid),
+                nether.areEntitiesLoaded(new ChunkPos(targetSpawn).toLong()), isKnownUuid(nether, transferUuid),
                 overworld.getEntity(transferUuid) != null, containsUuid(overworld, transferUuid),
                 oldLevelMarkedDirty, newLevelMarkedDirty);
         return new PendingDimensionTransfer(
