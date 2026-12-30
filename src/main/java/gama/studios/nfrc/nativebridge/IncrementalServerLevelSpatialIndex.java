@@ -34,6 +34,7 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
     private final ServerLevel level;
     private final IncrementalSpatialIndex nativeIndex;
     private Map<UUID, Tracked> tracked = new HashMap<>();
+    private Map<Long, Tracked> trackedByKey = new HashMap<>();
     private long nextKey = 1;
     private long generation;
     private boolean closed;
@@ -93,6 +94,9 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         nativeIndex.upsert(keys, bounds);
         nativeIndex.remove(removed);
         tracked = next;
+        Map<Long, Tracked> nextByKey = new HashMap<>();
+        for (Tracked value : next.values()) nextByKey.put(value.key(), value);
+        trackedByKey = nextByKey;
         generation++;
     }
 
@@ -109,6 +113,9 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
                 Map<UUID, Tracked> next = new HashMap<>(tracked);
                 next.remove(uuid);
                 tracked = next;
+                Map<Long, Tracked> nextByKey = new HashMap<>(trackedByKey);
+                nextByKey.remove(previous.key());
+                trackedByKey = nextByKey;
                 generation++;
             }
             return;
@@ -123,6 +130,9 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         next.put(uuid, new Tracked(key, entity.getId(), uuid,
                 box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ));
         tracked = next;
+        Map<Long, Tracked> nextByKey = new HashMap<>(trackedByKey);
+        nextByKey.put(key, next.get(uuid));
+        trackedByKey = nextByKey;
         generation++;
     }
 
@@ -149,10 +159,7 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         for (int i = 0; i < pairs.length; i += 2) {
             int queryIndex = Math.toIntExact(pairs[i]);
             long key = pairs[i + 1];
-            Tracked match = null;
-            for (Tracked value : tracked.values()) {
-                if (value.key() == key) { match = value; break; }
-            }
+            Tracked match = trackedByKey.get(key);
             if (match == null) throw new IllegalStateException("Native index returned unknown stable key " + key);
             result.add(new Candidate(queryIndex, key, match.entityId(), match.uuid()));
         }
@@ -175,6 +182,7 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         if (closed) return;
         nativeIndex.close();
         tracked.clear();
+        trackedByKey.clear();
         closed = true;
     }
 }
