@@ -91,8 +91,8 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
                 .mapToLong(Tracked::key).toArray();
 
         // Each native batch is atomic. Repeating an upsert/removal after a later failure is safe.
-        nativeIndex.upsert(keys, bounds);
-        nativeIndex.remove(removed);
+        if (keys.length != 0) nativeIndex.upsert(keys, bounds);
+        if (removed.length != 0) nativeIndex.remove(removed);
         tracked = next;
         Map<Long, Tracked> nextByKey = new HashMap<>();
         for (Tracked value : next.values()) nextByKey.put(value.key(), value);
@@ -155,9 +155,15 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
             packed[o + 3] = box.maxX; packed[o + 4] = box.maxY; packed[o + 5] = box.maxZ;
         }
         long[] pairs = nativeIndex.query(packed);
+        if ((pairs.length & 1) != 0) {
+            throw new IllegalStateException("Native spatial query returned a malformed pair array");
+        }
         List<Candidate> result = new ArrayList<>(pairs.length / 2);
         for (int i = 0; i < pairs.length; i += 2) {
             int queryIndex = Math.toIntExact(pairs[i]);
+            if (queryIndex < 0 || queryIndex >= queries.size()) {
+                throw new IllegalStateException("Native spatial query returned an invalid query index");
+            }
             long key = pairs[i + 1];
             Tracked match = trackedByKey.get(key);
             if (match == null) throw new IllegalStateException("Native index returned unknown stable key " + key);
