@@ -17,6 +17,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,6 +48,7 @@ public final class NFRC {
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onLevelUnload);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onEntityJoin);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onEntityLeave);
+            NeoForge.EVENT_BUS.addListener(spatialIndexManager::onEntityTick);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onChunkLoad);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onChunkUnload);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onServerTickPost);
