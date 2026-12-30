@@ -1,10 +1,10 @@
 use crate::dynamic_spatial_index::{DynamicIndexError, DynamicSpatialIndex};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
-static REGISTRY: OnceLock<Mutex<HashMap<u64, Arc<Mutex<DynamicSpatialIndex>>>>> = OnceLock::new();
+static REGISTRY: OnceLock<Mutex<HashMap<u64, Arc<RwLock<DynamicSpatialIndex>>>>> = OnceLock::new();
 fn registry() -> &'static Mutex<HashMap<u64, Arc<Mutex<DynamicSpatialIndex>>>> {
     REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -12,13 +12,19 @@ fn registry() -> &'static Mutex<HashMap<u64, Arc<Mutex<DynamicSpatialIndex>>>> {
 pub enum Error { InvalidHandle, Exhausted, Poisoned, Index(DynamicIndexError) }
 impl From<DynamicIndexError> for Error { fn from(e: DynamicIndexError) -> Self { Self::Index(e) } }
 pub fn create() -> Result<u64, Error> {
-    let handle = NEXT.fetch_add(1, Ordering::Relaxed);
-    if handle == 0 || handle > i64::MAX as u64 { return Err(Error::Exhausted); }
+    let mut next = NEXT.load(Ordering::Relaxed);
+    let handle = loop {
+        if next == 0 || next > i64::MAX as u64 { return Err(Error::Exhausted); }
+        match NEXT.compare_exchange_weak(next, next + 1, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break next,
+            Err(actual) => next = actual,
+        }
+    };
     registry().lock().map_err(|_| Error::Poisoned)?
-        .insert(handle, Arc::new(Mutex::new(DynamicSpatialIndex::new())));
+        .insert(handle, Arc::new(RwLock::new(DynamicSpatialIndex::new())));
     Ok(handle)
 }
-fn get(handle: u64) -> Result<Arc<Mutex<DynamicSpatialIndex>>, Error> {
+fn get(handle: u64) -> Result<Arc<RwLock<DynamicSpatialIndex>>, Error> {
     registry().lock().map_err(|_| Error::Poisoned)?
         .get(&handle).cloned().ok_or(Error::InvalidHandle)
 }
@@ -29,14 +35,14 @@ pub fn upsert(handle: u64, keys: &[u64], bounds: &[f64]) -> Result<(), Error> {
     let updates: Vec<_> = keys.iter().enumerate().map(|(i,k)| {
         let o=i*6; (*k,[bounds[o],bounds[o+1],bounds[o+2],bounds[o+3],bounds[o+4],bounds[o+5]])
     }).collect();
-    get(handle)?.lock().map_err(|_| Error::Poisoned)?.upsert_batch(&updates)?;
+    get(handle)?.write().map_err(|_| Error::Poisoned)?.upsert_batch(&updates)?;
     Ok(())
 }
 pub fn remove(handle: u64, keys: &[u64]) -> Result<usize, Error> {
-    Ok(get(handle)?.lock().map_err(|_| Error::Poisoned)?.remove_batch(keys))
+    Ok(get(handle)?.write().map_err(|_| Error::Poisoned)?.remove_batch(keys))
 }
 pub fn query(handle: u64, bounds: &[f64]) -> Result<Vec<(u32,u64)>, Error> {
-    Ok(get(handle)?.lock().map_err(|_| Error::Poisoned)?.query_batch(bounds)?)
+    Ok(get(handle)?.read().map_err(|_| Error::Poisoned)?.query_batch(bounds)?)
 }
 pub fn destroy(handle: u64) -> Result<(), Error> {
     registry().lock().map_err(|_| Error::Poisoned)?.remove(&handle).ok_or(Error::InvalidHandle)?;
