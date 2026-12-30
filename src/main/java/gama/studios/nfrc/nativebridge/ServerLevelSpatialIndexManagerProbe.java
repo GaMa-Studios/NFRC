@@ -196,14 +196,14 @@ public final class ServerLevelSpatialIndexManagerProbe {
         lifecycleZombie.moveTo(spawn.getX() + 24.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
         manager.onEntityTick(new EntityTickEvent.Post(lifecycleZombie));
         AABB movedBounds = lifecycleZombie.getBoundingBox().inflate(0.25);
-        boolean oldBoundsStillHit = !incremental.query(java.util.List.of(
+        boolean oldBoundsStillHit = incremental.query(java.util.List.of(
                 new AABB(spawn.getX() - 1, spawn.getY() - 1, spawn.getZ() - 1,
                         spawn.getX() + 2, spawn.getY() + 3, spawn.getZ() + 2)))
                 .stream().anyMatch(candidate -> lifecycleUuid.equals(candidate.entityUuid()));
         long stableKeyAfterMove = incremental.query(java.util.List.of(movedBounds)).stream()
                 .filter(candidate -> lifecycleUuid.equals(candidate.entityUuid()))
                 .mapToLong(IncrementalServerLevelSpatialIndex.Candidate::stableKey).findFirst().orElse(-1);
-        if (!oldBoundsStillHit || stableKeyBeforeMove != stableKeyAfterMove) {
+        if (oldBoundsStillHit || stableKeyBeforeMove != stableKeyAfterMove) {
             lifecycleZombie.discard();
             throw new IllegalStateException("Incremental movement update mismatch: oldBoundsStillHit="
                     + !oldBoundsStillHit + " stableKey=" + stableKeyBeforeMove + "->" + stableKeyAfterMove);
