@@ -218,6 +218,58 @@ mod tests {
     }
 
     #[test]
+    fn randomized_updates_match_brute_force() {
+        let mut state = 0x9e3779b97f4a7c15u64;
+        let mut random = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state as f64 / u64::MAX as f64) * 2048.0 - 1024.0
+        };
+        let mut index = DynamicSpatialIndex::new();
+        let mut expected = BTreeMap::<u64, [f64; 6]>::new();
+
+        for batch in 0..8u64 {
+            let mut updates = Vec::new();
+            for n in 0..150u64 {
+                let key = batch * 150 + n;
+                let x = random();
+                let y = random();
+                let z = random();
+                let bounds = packed([x, y, z], [x + 2.0, y + 2.0, z + 2.0]);
+                updates.push((key, bounds));
+                expected.insert(key, bounds);
+            }
+            index.upsert_batch(&updates).unwrap();
+
+            let mut queries = Vec::new();
+            for _ in 0..32 {
+                let x = random();
+                let y = random();
+                let z = random();
+                queries.extend_from_slice(&packed([x, y, z], [x + 24.0, y + 24.0, z + 24.0]));
+            }
+            let actual = index.query_batch(&queries).unwrap();
+            let mut brute = Vec::new();
+            for query_index in 0..queries.len() / 6 {
+                let o = query_index * 6;
+                let query = Aabb::try_new(
+                    Vec3::new(queries[o], queries[o + 1], queries[o + 2]),
+                    Vec3::new(queries[o + 3], queries[o + 4], queries[o + 5]),
+                ).unwrap();
+                for (key, values) in &expected {
+                    let bounds = Aabb::try_new(
+                        Vec3::new(values[0], values[1], values[2]),
+                        Vec3::new(values[3], values[4], values[5]),
+                    ).unwrap();
+                    if query.intersects(bounds) { brute.push((query_index as u32, *key)); }
+                }
+            }
+            assert_eq!(actual, brute);
+        }
+    }
+
+    #[test]
     fn duplicate_upserts_keep_last_value() {
         let mut index = DynamicSpatialIndex::new();
         index.upsert_batch(&[
