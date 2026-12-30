@@ -61,7 +61,17 @@ public final class ServerLevelSpatialIndexManager {
         }
 
         ServerLevelSpatialIndex index = new ServerLevelSpatialIndex(level);
-        IncrementalServerLevelSpatialIndex incremental = new IncrementalServerLevelSpatialIndex(level);
+        IncrementalServerLevelSpatialIndex incremental;
+        try {
+            incremental = new IncrementalServerLevelSpatialIndex(level);
+        } catch (RuntimeException failure) {
+            try {
+                index.close();
+            } catch (RuntimeException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
         indexes.put(key, new Entry(level, index, incremental));
         logger.debug("Created native spatial index for {}", key.location());
     }
