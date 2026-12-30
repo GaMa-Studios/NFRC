@@ -110,12 +110,8 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         if (entity.isRemoved() || entity.level() != level) {
             if (previous != null) {
                 nativeIndex.remove(new long[] { previous.key() });
-                Map<UUID, Tracked> next = new HashMap<>(tracked);
-                next.remove(uuid);
-                tracked = next;
-                Map<Long, Tracked> nextByKey = new HashMap<>(trackedByKey);
-                nextByKey.remove(previous.key());
-                trackedByKey = nextByKey;
+                tracked.remove(uuid);
+                trackedByKey.remove(previous.key());
                 generation++;
             }
             return;
@@ -126,13 +122,10 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         nativeIndex.upsert(new long[] { key }, new double[] {
                 box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ
         });
-        Map<UUID, Tracked> next = new HashMap<>(tracked);
-        next.put(uuid, new Tracked(key, entity.getId(), uuid,
-                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ));
-        tracked = next;
-        Map<Long, Tracked> nextByKey = new HashMap<>(trackedByKey);
-        nextByKey.put(key, next.get(uuid));
-        trackedByKey = nextByKey;
+        Tracked updated = new Tracked(key, entity.getId(), uuid,
+                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        tracked.put(uuid, updated);
+        trackedByKey.put(key, updated);
         generation++;
     }
 
