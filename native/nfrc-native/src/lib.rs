@@ -4,6 +4,7 @@ use jni::JNIEnv;
 use std::cell::RefCell;
 pub mod geometry;
 pub mod spatial_index;
+pub mod dynamic_spatial_index;
 mod spatial_registry;
 const ABI:jint=1;
 #[derive(Default)] struct Scratch{boxes:Vec<f64>,flags:Vec<jni::sys::jboolean>}
