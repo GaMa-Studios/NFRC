@@ -11,6 +11,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -69,6 +70,13 @@ public final class ServerLevelSpatialIndexManager {
     /** Lifecycle callbacks only mark levels dirty; they never enumerate chunks or entities. */
     public void onEntityJoin(EntityJoinLevelEvent event) { markDirty(event.getLevel()); }
     public void onEntityLeave(EntityLeaveLevelEvent event) { markDirty(event.getLevel()); }
+
+    /** Applies changed entity bounds after each server-side entity tick without a world scan. */
+    public void onEntityTick(EntityTickEvent.Post event) {
+        if (!enabled || !(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        Entry entry = indexes.get(level.dimension());
+        if (entry != null && entry.level() == level) entry.incremental().updateEntity(event.getEntity());
+    }
     public void onChunkLoad(ChunkEvent.Load event) { markDirty(event.getLevel()); }
     public void onChunkUnload(ChunkEvent.Unload event) { markDirty(event.getLevel()); }
 
