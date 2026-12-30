@@ -348,17 +348,24 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         // Other entities may legitimately spawn/despawn during the same server tick.
         // Transfer correctness is keyed by UUID, not by a global entity-count delta.
-        boolean sourceStateValid = !oldLookup && sourceSnapshotRemoved;
+        IncrementalServerLevelSpatialIndex oldIncremental = manager.incrementalIndexFor(pending.overworld)
+                .orElseThrow(() -> new IllegalStateException("Source incremental spatial index is missing"));
+        IncrementalServerLevelSpatialIndex newIncremental = manager.incrementalIndexFor(pending.nether)
+                .orElseThrow(() -> new IllegalStateException("Destination incremental spatial index is missing"));
+        boolean sourceIncrementalRemoved = !oldIncremental.containsEntity(pending.uuid);
+        boolean targetIncrementalContains = newIncremental.containsEntity(pending.uuid);
+        boolean sourceStateValid = !oldLookup && sourceSnapshotRemoved && sourceIncrementalRemoved;
         if (!sourceStateValid) {
             throw new IllegalStateException("Dimension-transfer source lifecycle mismatch: tick="
                     + pending.verificationTicks
                     + " oldLookup=" + oldLookup
                     + " oldSnapshotContains=" + !sourceSnapshotRemoved
+                    + " oldIncrementalContains=" + !sourceIncrementalRemoved
                     + " oldEntities=" + pending.overworldCount + "->" + pending.overworldIndex.entityCount()
                     + " oldGeneration=" + pending.overworldGeneration + "->" + pending.overworldIndex.generation());
         }
 
-        if (targetLookup == null || !targetSnapshotContains) {
+        if (targetLookup == null || !targetSnapshotContains || !targetIncrementalContains) {
             if (pending.verificationTicks < 20) {
                 return false;
             }
@@ -368,6 +375,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " returnedEntityRemoved=" + pending.movedEntity.isRemoved()
                     + " targetLookup=" + (targetLookup != null)
                     + " targetSnapshotContains=" + targetSnapshotContains
+                    + " targetIncrementalContains=" + targetIncrementalContains
                     + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
                     + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
                     + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether)
@@ -396,6 +404,10 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
 
         targetLookup.discard();
+        logger.info("[NFRC-INCREMENTAL-SPATIAL-TRANSFER-TEST] sourceRemoved=true destinationInserted=true stableKey={}",
+                newIncremental.query(java.util.List.of(targetLookup.getBoundingBox().inflate(0.25))).stream()
+                        .filter(candidate -> pending.uuid.equals(candidate.entityUuid()))
+                        .mapToLong(IncrementalServerLevelSpatialIndex.Candidate::stableKey).findFirst().orElseThrow());
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true transferVisibilityTicks={} generationDelta={}+{}",
                 pending.verificationTicks,
                 pending.overworldIndex.generation() - pending.overworldGeneration,
