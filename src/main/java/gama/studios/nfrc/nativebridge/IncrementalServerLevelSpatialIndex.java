@@ -63,10 +63,7 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
             Tracked previous = tracked.get(uuid);
             long key;
             if (previous == null) {
-                if (nextKey <= 0 || nextKey == Long.MAX_VALUE) {
-                    throw new IllegalStateException("Incremental spatial stable-key space exhausted");
-                }
-                key = nextKey++;
+                key = allocateKey();
             } else {
                 key = previous.key();
             }
@@ -97,6 +94,43 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         nativeIndex.remove(removed);
         tracked = next;
         generation++;
+    }
+
+    /** Applies one post-tick entity update without scanning the rest of the world. */
+    public void updateEntity(Entity entity) {
+        Objects.requireNonNull(entity, "entity");
+        requireServerThread();
+        ensureOpen();
+        UUID uuid = entity.getUUID();
+        Tracked previous = tracked.get(uuid);
+        if (entity.isRemoved() || entity.level() != level) {
+            if (previous != null) {
+                nativeIndex.remove(new long[] { previous.key() });
+                Map<UUID, Tracked> next = new HashMap<>(tracked);
+                next.remove(uuid);
+                tracked = next;
+                generation++;
+            }
+            return;
+        }
+        AABB box = entity.getBoundingBox();
+        if (previous != null && previous.sameBounds(box) && previous.entityId() == entity.getId()) return;
+        long key = previous == null ? allocateKey() : previous.key();
+        nativeIndex.upsert(new long[] { key }, new double[] {
+                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ
+        });
+        Map<UUID, Tracked> next = new HashMap<>(tracked);
+        next.put(uuid, new Tracked(key, entity.getId(), uuid,
+                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ));
+        tracked = next;
+        generation++;
+    }
+
+    private long allocateKey() {
+        if (nextKey <= 0 || nextKey == Long.MAX_VALUE) {
+            throw new IllegalStateException("Incremental spatial stable-key space exhausted");
+        }
+        return nextKey++;
     }
 
     public List<Candidate> query(List<AABB> queries) {
