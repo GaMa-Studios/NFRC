@@ -26,7 +26,7 @@ import org.slf4j.Logger;
  * of the tick only when a level is dirty. This is not a full per-tick world scan.</p>
  */
 public final class ServerLevelSpatialIndexManager {
-    private record Entry(net.minecraft.server.level.ServerLevel level, ServerLevelSpatialIndex index) {}
+    private record Entry(net.minecraft.server.level.ServerLevel level, ServerLevelSpatialIndex index, IncrementalServerLevelSpatialIndex incremental) {}
 
     private final Map<ResourceKey<Level>, Entry> indexes = new HashMap<>();
     private final Set<net.minecraft.server.level.ServerLevel> dirtyLevels = new HashSet<>();
@@ -54,12 +54,14 @@ public final class ServerLevelSpatialIndexManager {
         if (current != null && current.level() == level) return;
         if (current != null) {
             current.index().close();
+            current.incremental().close();
             dirtyLevels.remove(current.level());
             indexes.remove(key);
         }
 
         ServerLevelSpatialIndex index = new ServerLevelSpatialIndex(level);
-        indexes.put(key, new Entry(level, index));
+        IncrementalServerLevelSpatialIndex incremental = new IncrementalServerLevelSpatialIndex(level);
+        indexes.put(key, new Entry(level, index, incremental));
         logger.debug("Created native spatial index for {}", key.location());
     }
 
@@ -89,6 +91,7 @@ public final class ServerLevelSpatialIndexManager {
             if (entry == null || entry.level() != level) continue;
             try {
                 entry.index().refresh();
+                entry.incremental().refresh();
             } catch (RuntimeException exception) {
                 // Keep the previous valid snapshot and retry on the next tick.
                 dirtyLevels.add(level);
@@ -109,6 +112,7 @@ public final class ServerLevelSpatialIndexManager {
         if (current == null || current.level() != level) return;
 
         current.index().close();
+        current.incremental().close();
         dirtyLevels.remove(level);
         indexes.remove(key);
         levelUnloadClosed++;
@@ -124,6 +128,13 @@ public final class ServerLevelSpatialIndexManager {
         if (remaining != 0) {
             throw new IllegalStateException("Native spatial indexes remain after server shutdown cleanup: " + remaining);
         }
+    }
+
+    public Optional<IncrementalServerLevelSpatialIndex> incrementalIndexFor(net.minecraft.server.level.ServerLevel level) {
+        requireServerThread(level);
+        Entry entry = indexes.get(level.dimension());
+        if (entry == null || entry.level() != level) return Optional.empty();
+        return Optional.of(entry.incremental());
     }
 
     public Optional<ServerLevelSpatialIndex> indexFor(net.minecraft.server.level.ServerLevel level) {
@@ -159,6 +170,7 @@ public final class ServerLevelSpatialIndexManager {
             if (entry.level().getServer() != server) continue;
             try {
                 entry.index().close();
+                entry.incremental().close();
                 dirtyLevels.remove(entry.level());
                 iterator.remove();
                 closed++;
