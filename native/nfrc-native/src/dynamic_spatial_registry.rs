@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static REGISTRY: OnceLock<Mutex<HashMap<u64, Arc<RwLock<DynamicSpatialIndex>>>>> = OnceLock::new();
-fn registry() -> &'static Mutex<HashMap<u64, Arc<Mutex<DynamicSpatialIndex>>>> {
+fn registry() -> &'static Mutex<HashMap<u64, Arc<RwLock<DynamicSpatialIndex>>>> {
     REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
 #[derive(Debug)]
