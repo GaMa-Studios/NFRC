@@ -58,6 +58,7 @@ public final class ServerLevelSpatialIndexManager {
             current.index().close();
             current.incremental().close();
             dirtyLevels.remove(current.level());
+            pendingEntityUpdates.remove(current.level());
             indexes.remove(key);
         }
 
@@ -95,11 +96,15 @@ public final class ServerLevelSpatialIndexManager {
     /** Flushes one level's coalesced entity updates; intended for the end-of-tick boundary. */
     public void flushEntityUpdates(net.minecraft.server.level.ServerLevel level) {
         requireServerThread(level);
-        Map<java.util.UUID, net.minecraft.world.entity.Entity> pending = pendingEntityUpdates.remove(level);
+        Map<java.util.UUID, net.minecraft.world.entity.Entity> pending = pendingEntityUpdates.get(level);
         if (pending == null || pending.isEmpty()) return;
         Entry entry = indexes.get(level.dimension());
-        if (entry == null || entry.level() != level) return;
+        if (entry == null || entry.level() != level) {
+            pendingEntityUpdates.remove(level);
+            return;
+        }
         entry.incremental().updateEntities(pending.values());
+        pendingEntityUpdates.remove(level);
     }
     public void onChunkLoad(ChunkEvent.Load event) { markDirty(event.getLevel()); }
     public void onChunkUnload(ChunkEvent.Unload event) { markDirty(event.getLevel()); }
