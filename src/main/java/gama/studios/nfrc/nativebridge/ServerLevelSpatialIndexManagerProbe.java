@@ -195,6 +195,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 .orElseThrow(() -> new IllegalStateException("Incremental index query missed joined entity"));
         lifecycleZombie.moveTo(spawn.getX() + 24.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
         manager.onEntityTick(new EntityTickEvent.Post(lifecycleZombie));
+        manager.flushEntityUpdates(overworld);
         AABB movedBounds = lifecycleZombie.getBoundingBox().inflate(0.25);
         boolean oldBoundsStillHit = incremental.query(java.util.List.of(
                 new AABB(spawn.getX() - 1, spawn.getY() - 1, spawn.getZ() - 1,
