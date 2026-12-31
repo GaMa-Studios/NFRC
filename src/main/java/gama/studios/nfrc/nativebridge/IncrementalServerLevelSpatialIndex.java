@@ -100,33 +100,74 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         generation++;
     }
 
-    /** Applies one post-tick entity update without scanning the rest of the world. */
-    public void updateEntity(Entity entity) {
-        Objects.requireNonNull(entity, "entity");
+    /** Applies a coalesced set of post-tick updates with at most one JNI call per operation type. */
+    public void updateEntities(Iterable<? extends Entity> entities) {
+        Objects.requireNonNull(entities, "entities");
         requireServerThread();
         ensureOpen();
-        UUID uuid = entity.getUUID();
-        Tracked previous = tracked.get(uuid);
-        if (entity.isRemoved() || entity.level() != level) {
-            if (previous != null) {
-                nativeIndex.remove(new long[] { previous.key() });
-                tracked.remove(uuid);
-                trackedByKey.remove(previous.key());
-                generation++;
-            }
-            return;
+
+        Map<UUID, Entity> latest = new java.util.LinkedHashMap<>();
+        for (Entity entity : entities) {
+            Objects.requireNonNull(entity, "entity");
+            latest.put(entity.getUUID(), entity);
         }
-        AABB box = entity.getBoundingBox();
-        if (previous != null && previous.sameBounds(box) && previous.entityId() == entity.getId()) return;
-        long key = previous == null ? allocateKey() : previous.key();
-        nativeIndex.upsert(new long[] { key }, new double[] {
-                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ
-        });
-        Tracked updated = new Tracked(key, entity.getId(), uuid,
-                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
-        tracked.put(uuid, updated);
-        trackedByKey.put(key, updated);
-        generation++;
+
+        List<Long> upsertKeys = new ArrayList<>();
+        List<Double> packedBounds = new ArrayList<>();
+        List<Long> removeKeys = new ArrayList<>();
+        Map<UUID, Tracked> updates = new HashMap<>();
+        Set<UUID> removals = new HashSet<>();
+
+        for (Map.Entry<UUID, Entity> item : latest.entrySet()) {
+            UUID uuid = item.getKey();
+            Entity entity = item.getValue();
+            Tracked previous = tracked.get(uuid);
+            if (entity.isRemoved() || entity.level() != level) {
+                if (previous != null) {
+                    removeKeys.add(previous.key());
+                    removals.add(uuid);
+                }
+                continue;
+            }
+
+            AABB box = entity.getBoundingBox();
+            if (previous != null && previous.sameBounds(box) && previous.entityId() == entity.getId()) continue;
+            long key = previous == null ? allocateKey() : previous.key();
+            Tracked updated = new Tracked(key, entity.getId(), uuid,
+                    box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+            updates.put(uuid, updated);
+            upsertKeys.add(key);
+            packedBounds.add(box.minX);
+            packedBounds.add(box.minY);
+            packedBounds.add(box.minZ);
+            packedBounds.add(box.maxX);
+            packedBounds.add(box.maxY);
+            packedBounds.add(box.maxZ);
+        }
+
+        long[] keys = new long[upsertKeys.size()];
+        double[] bounds = new double[packedBounds.size()];
+        long[] removed = new long[removeKeys.size()];
+        for (int i = 0; i < keys.length; i++) keys[i] = upsertKeys.get(i);
+        for (int i = 0; i < bounds.length; i++) bounds[i] = packedBounds.get(i);
+        for (int i = 0; i < removed.length; i++) removed[i] = removeKeys.get(i);
+
+        if (keys.length != 0) nativeIndex.upsert(keys, bounds);
+        if (removed.length != 0) nativeIndex.remove(removed);
+        for (UUID uuid : removals) {
+            Tracked old = tracked.remove(uuid);
+            if (old != null) trackedByKey.remove(old.key());
+        }
+        for (Map.Entry<UUID, Tracked> item : updates.entrySet()) {
+            tracked.put(item.getKey(), item.getValue());
+            trackedByKey.put(item.getValue().key(), item.getValue());
+        }
+        if (!updates.isEmpty() || !removals.isEmpty()) generation++;
+    }
+
+    /** Convenience method for a single update; normal tick processing should use updateEntities. */
+    public void updateEntity(Entity entity) {
+        updateEntities(List.of(Objects.requireNonNull(entity, "entity")));
     }
 
     private long allocateKey() {
