@@ -15,6 +15,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
@@ -175,27 +177,53 @@ public final class ServerLevelSpatialIndexManagerProbe {
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
         long afterJoinGeneration = overworldIndex.generation();
         boolean joinVisible = overworldIndex.containsEntity(lifecycleZombie.getUUID());
-        if (afterJoinGeneration != beforeJoin + 1 || !joinVisible) {
+        IncrementalServerLevelSpatialIndex incremental = manager.incrementalIndexFor(overworld)
+                .orElseThrow(() -> new IllegalStateException("Overworld incremental index is missing"));
+        boolean incrementalJoinVisible = incremental.containsEntity(lifecycleZombie.getUUID());
+        if (afterJoinGeneration != beforeJoin + 1 || !joinVisible || !incrementalJoinVisible) {
             lifecycleZombie.discard();
             throw new IllegalStateException("Entity join lifecycle mismatch: dirty=" + joinMarkedDirty
                     + " generation=" + beforeJoin + "->" + afterJoinGeneration
-                    + " probeUuidVisible=" + joinVisible
+                    + " snapshotVisible=" + joinVisible + " incrementalVisible=" + incrementalJoinVisible
                     + " entities=" + overworldIndex.entityCount());
         }
 
-        long beforeLeave = overworldIndex.generation();
         UUID lifecycleUuid = lifecycleZombie.getUUID();
+        long stableKeyBeforeMove = incremental.query(java.util.List.of(lifecycleZombie.getBoundingBox().inflate(0.25)))
+                .stream().filter(candidate -> lifecycleUuid.equals(candidate.entityUuid()))
+                .mapToLong(IncrementalServerLevelSpatialIndex.Candidate::stableKey).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Incremental index query missed joined entity"));
+        lifecycleZombie.moveTo(spawn.getX() + 24.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
+        manager.onEntityTick(new EntityTickEvent.Post(lifecycleZombie));
+        manager.flushEntityUpdates(overworld);
+        AABB movedBounds = lifecycleZombie.getBoundingBox().inflate(0.25);
+        boolean oldBoundsStillHit = incremental.query(java.util.List.of(
+                new AABB(spawn.getX() - 1, spawn.getY() - 1, spawn.getZ() - 1,
+                        spawn.getX() + 2, spawn.getY() + 3, spawn.getZ() + 2)))
+                .stream().anyMatch(candidate -> lifecycleUuid.equals(candidate.entityUuid()));
+        long stableKeyAfterMove = incremental.query(java.util.List.of(movedBounds)).stream()
+                .filter(candidate -> lifecycleUuid.equals(candidate.entityUuid()))
+                .mapToLong(IncrementalServerLevelSpatialIndex.Candidate::stableKey).findFirst().orElse(-1);
+        if (oldBoundsStillHit || stableKeyBeforeMove != stableKeyAfterMove) {
+            lifecycleZombie.discard();
+            throw new IllegalStateException("Incremental movement update mismatch: oldBoundsStillHit="
+                    + !oldBoundsStillHit + " stableKey=" + stableKeyBeforeMove + "->" + stableKeyAfterMove);
+        }
+
+        long beforeLeave = overworldIndex.generation();
         lifecycleZombie.discard();
         boolean leaveMarkedDirty = manager.hasPendingRefresh(overworld);
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
         long afterLeaveGeneration = overworldIndex.generation();
         boolean leaveStillVisible = overworldIndex.containsEntity(lifecycleUuid);
-        if (afterLeaveGeneration != beforeLeave + 1 || leaveStillVisible) {
+        boolean incrementalLeaveVisible = incremental.containsEntity(lifecycleUuid);
+        if (afterLeaveGeneration != beforeLeave + 1 || leaveStillVisible || incrementalLeaveVisible) {
             throw new IllegalStateException("Entity leave lifecycle mismatch: dirty=" + leaveMarkedDirty
                     + " generation=" + beforeLeave + "->" + afterLeaveGeneration
-                    + " probeUuidVisible=" + leaveStillVisible
+                    + " snapshotVisible=" + leaveStillVisible + " incrementalVisible=" + incrementalLeaveVisible
                     + " entities=" + overworldIndex.entityCount());
         }
+        logger.info("[NFRC-INCREMENTAL-SPATIAL-LIFECYCLE-TEST] join=true move=true remove=true stableKeyPreserved=true");
 
         // A non-player entity transfer does not synchronously wait for an unloaded target
         // entity section. Prepare a real FULL target chunk before testing membership callbacks.
@@ -321,17 +349,24 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         // Other entities may legitimately spawn/despawn during the same server tick.
         // Transfer correctness is keyed by UUID, not by a global entity-count delta.
-        boolean sourceStateValid = !oldLookup && sourceSnapshotRemoved;
+        IncrementalServerLevelSpatialIndex oldIncremental = manager.incrementalIndexFor(pending.overworld)
+                .orElseThrow(() -> new IllegalStateException("Source incremental spatial index is missing"));
+        IncrementalServerLevelSpatialIndex newIncremental = manager.incrementalIndexFor(pending.nether)
+                .orElseThrow(() -> new IllegalStateException("Destination incremental spatial index is missing"));
+        boolean sourceIncrementalRemoved = !oldIncremental.containsEntity(pending.uuid);
+        boolean targetIncrementalContains = newIncremental.containsEntity(pending.uuid);
+        boolean sourceStateValid = !oldLookup && sourceSnapshotRemoved && sourceIncrementalRemoved;
         if (!sourceStateValid) {
             throw new IllegalStateException("Dimension-transfer source lifecycle mismatch: tick="
                     + pending.verificationTicks
                     + " oldLookup=" + oldLookup
                     + " oldSnapshotContains=" + !sourceSnapshotRemoved
+                    + " oldIncrementalContains=" + !sourceIncrementalRemoved
                     + " oldEntities=" + pending.overworldCount + "->" + pending.overworldIndex.entityCount()
                     + " oldGeneration=" + pending.overworldGeneration + "->" + pending.overworldIndex.generation());
         }
 
-        if (targetLookup == null || !targetSnapshotContains) {
+        if (targetLookup == null || !targetSnapshotContains || !targetIncrementalContains) {
             if (pending.verificationTicks < 20) {
                 return false;
             }
@@ -341,6 +376,7 @@ public final class ServerLevelSpatialIndexManagerProbe {
                     + " returnedEntityRemoved=" + pending.movedEntity.isRemoved()
                     + " targetLookup=" + (targetLookup != null)
                     + " targetSnapshotContains=" + targetSnapshotContains
+                    + " targetIncrementalContains=" + targetIncrementalContains
                     + " newEntities=" + pending.netherCount + "->" + pending.netherIndex.entityCount()
                     + " newGeneration=" + pending.netherGeneration + "->" + pending.netherIndex.generation()
                     + " pendingNewRefresh=" + manager.hasPendingRefresh(pending.nether)
@@ -369,6 +405,10 @@ public final class ServerLevelSpatialIndexManagerProbe {
         }
 
         targetLookup.discard();
+        logger.info("[NFRC-INCREMENTAL-SPATIAL-TRANSFER-TEST] sourceRemoved=true destinationInserted=true stableKey={}",
+                newIncremental.query(java.util.List.of(targetLookup.getBoundingBox().inflate(0.25))).stream()
+                        .filter(candidate -> pending.uuid.equals(candidate.entityUuid()))
+                        .mapToLong(IncrementalServerLevelSpatialIndex.Candidate::stableKey).findFirst().orElseThrow());
         logger.info("[NFRC-SERVERLEVEL-SPATIAL-LIFECYCLE-TEST] joinRefresh=true leaveRefresh=true dimensionTransfer=true transferVisibilityTicks={} generationDelta={}+{}",
                 pending.verificationTicks,
                 pending.overworldIndex.generation() - pending.overworldGeneration,

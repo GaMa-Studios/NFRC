@@ -136,3 +136,80 @@ pub extern "system" fn Java_gama_studios_nfrc_nativebridge_PersistentSpatialInde
 }
 
 #[cfg(test)]mod tests{#[test]fn abi_version_is_positive(){assert!(super::ABI>0);}}
+
+mod dynamic_spatial_registry;
+
+fn throw_dynamic_error(env: &mut JNIEnv, error: dynamic_spatial_registry::Error) {
+    let (class, message) = match error {
+        dynamic_spatial_registry::Error::InvalidHandle => ("java/lang/IllegalStateException", "Unknown incremental spatial-index handle"),
+        dynamic_spatial_registry::Error::Exhausted => ("java/lang/IllegalStateException", "Incremental spatial-index handle space exhausted"),
+        dynamic_spatial_registry::Error::Poisoned => ("java/lang/IllegalStateException", "Incremental spatial-index registry is unavailable"),
+        dynamic_spatial_registry::Error::Index(_) => ("java/lang/IllegalArgumentException", "Invalid incremental spatial-index data"),
+    };
+    let _ = env.throw_new(class, message);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_IncrementalSpatialIndex_nativeCreate(
+    mut env: JNIEnv, _class: JClass
+) -> jlong {
+    match dynamic_spatial_registry::create() {
+        Ok(handle) => handle as jlong,
+        Err(error) => { throw_dynamic_error(&mut env, error); 0 }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_IncrementalSpatialIndex_nativeUpsert(
+    mut env: JNIEnv, _class: JClass, handle: jlong, keys: JLongArray, bounds: JDoubleArray
+) {
+    if handle <= 0 { let _ = env.throw_new("java/lang/IllegalStateException", "Invalid incremental index handle"); return; }
+    let key_len = match env.get_array_length(&keys) { Ok(v) => v as usize, Err(_) => return };
+    let mut raw_keys = vec![0 as jlong; key_len];
+    if env.get_long_array_region(&keys, 0, &mut raw_keys).is_err() { return; }
+    let data = match read_aabbs(&mut env, &bounds, "Incremental upsert") { Ok(v) => v, Err(_) => return };
+    let stable_keys: Vec<u64> = raw_keys.into_iter().map(|v| v as u64).collect();
+    if let Err(error) = dynamic_spatial_registry::upsert(handle as u64, &stable_keys, &data) {
+        throw_dynamic_error(&mut env, error);
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_IncrementalSpatialIndex_nativeRemove(
+    mut env: JNIEnv, _class: JClass, handle: jlong, keys: JLongArray
+) -> jint {
+    if handle <= 0 { let _ = env.throw_new("java/lang/IllegalStateException", "Invalid incremental index handle"); return -1; }
+    let len = match env.get_array_length(&keys) { Ok(v) => v as usize, Err(_) => return -1 };
+    let mut raw = vec![0 as jlong; len];
+    if env.get_long_array_region(&keys, 0, &mut raw).is_err() { return -1; }
+    let stable: Vec<u64> = raw.into_iter().map(|v| v as u64).collect();
+    match dynamic_spatial_registry::remove(handle as u64, &stable) {
+        Ok(count) => count.min(jint::MAX as usize) as jint,
+        Err(error) => { throw_dynamic_error(&mut env, error); -1 }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_IncrementalSpatialIndex_nativeQuery(
+    mut env: JNIEnv, _class: JClass, handle: jlong, queries: JDoubleArray
+) -> jlongArray {
+    if handle <= 0 { let _ = env.throw_new("java/lang/IllegalStateException", "Invalid incremental index handle"); return std::ptr::null_mut(); }
+    let data = match read_aabbs(&mut env, &queries, "Incremental query") { Ok(v) => v, Err(_) => return std::ptr::null_mut() };
+    let pairs = match dynamic_spatial_registry::query(handle as u64, &data) {
+        Ok(v) => v,
+        Err(error) => { throw_dynamic_error(&mut env, error); return std::ptr::null_mut(); }
+    };
+    let mut encoded = Vec::with_capacity(pairs.len() * 2);
+    for (query, key) in pairs { encoded.push(query as jlong); encoded.push(key as jlong); }
+    let array = match env.new_long_array(encoded.len() as jint) { Ok(v) => v, Err(_) => return std::ptr::null_mut() };
+    if env.set_long_array_region(&array, 0, &encoded).is_err() { return std::ptr::null_mut(); }
+    array.into_raw()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_IncrementalSpatialIndex_nativeDestroy(
+    mut env: JNIEnv, _class: JClass, handle: jlong
+) {
+    if handle <= 0 { let _ = env.throw_new("java/lang/IllegalStateException", "Invalid incremental index handle"); return; }
+    if let Err(error) = dynamic_spatial_registry::destroy(handle as u64) { throw_dynamic_error(&mut env, error); }
+}

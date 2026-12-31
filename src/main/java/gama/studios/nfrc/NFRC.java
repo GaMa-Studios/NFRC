@@ -47,6 +47,7 @@ public final class NFRC {
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onLevelUnload);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onEntityJoin);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onEntityLeave);
+            NeoForge.EVENT_BUS.addListener(spatialIndexManager::onEntityTick);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onChunkLoad);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onChunkUnload);
             NeoForge.EVENT_BUS.addListener(spatialIndexManager::onServerTickPost);
