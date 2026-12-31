@@ -9,7 +9,7 @@ Keys are allocated monotonically for the lifetime of one dimension index. They a
 ## Update paths
 
 - Initial level registration and lifecycle reconciliation enumerate `ServerLevel.getAllEntities()` on the server thread. Only new entities, changed AABBs, and removed keys are sent to Rust.
-- `EntityTickEvent.Post` applies a single entity's latest AABB after its server-side tick. Unchanged bounds are skipped.
+- `EntityTickEvent.Post` records the latest entity state in a per-level UUID map. At `ServerTickEvent.Post`, updates are deduplicated and sent to Rust in one batched upsert and one batched removal call per level. Unchanged bounds are skipped.
 - Entity join/leave and chunk load/unload events mark the level dirty. The end-of-tick reconciliation coalesces those notifications and repairs missed or bulk lifecycle changes.
 - Cross-dimension transfer is represented as removal from the source index and insertion into the destination index. The stable key is local to a dimension index; transfer receives a new destination key.
 
