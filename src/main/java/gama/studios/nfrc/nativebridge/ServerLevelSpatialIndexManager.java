@@ -31,6 +31,7 @@ public final class ServerLevelSpatialIndexManager {
 
     private final Map<ResourceKey<Level>, Entry> indexes = new HashMap<>();
     private final Set<net.minecraft.server.level.ServerLevel> dirtyLevels = new HashSet<>();
+    private final Map<net.minecraft.server.level.ServerLevel, Map<java.util.UUID, net.minecraft.world.entity.Entity>> pendingEntityUpdates = new HashMap<>();
     private final Logger logger;
     private final boolean enabled;
     private int levelUnloadClosed;
@@ -81,11 +82,24 @@ public final class ServerLevelSpatialIndexManager {
     public void onEntityJoin(EntityJoinLevelEvent event) { markDirty(event.getLevel()); }
     public void onEntityLeave(EntityLeaveLevelEvent event) { markDirty(event.getLevel()); }
 
-    /** Applies changed entity bounds after each server-side entity tick without a world scan. */
+    /** Coalesces entity post-tick changes; JNI is called once per level at the server tick boundary. */
     public void onEntityTick(EntityTickEvent.Post event) {
         if (!enabled || !(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel level)) return;
         Entry entry = indexes.get(level.dimension());
-        if (entry != null && entry.level() == level) entry.incremental().updateEntity(event.getEntity());
+        if (entry != null && entry.level() == level) {
+            pendingEntityUpdates.computeIfAbsent(level, ignored -> new HashMap<>())
+                    .put(event.getEntity().getUUID(), event.getEntity());
+        }
+    }
+
+    /** Flushes one level's coalesced entity updates; intended for the end-of-tick boundary. */
+    public void flushEntityUpdates(net.minecraft.server.level.ServerLevel level) {
+        requireServerThread(level);
+        Map<java.util.UUID, net.minecraft.world.entity.Entity> pending = pendingEntityUpdates.remove(level);
+        if (pending == null || pending.isEmpty()) return;
+        Entry entry = indexes.get(level.dimension());
+        if (entry == null || entry.level() != level) return;
+        entry.incremental().updateEntities(pending.values());
     }
     public void onChunkLoad(ChunkEvent.Load event) { markDirty(event.getLevel()); }
     public void onChunkUnload(ChunkEvent.Unload event) { markDirty(event.getLevel()); }
@@ -99,11 +113,21 @@ public final class ServerLevelSpatialIndexManager {
 
     /** Coalesces lifecycle notifications into one end-of-tick snapshot refresh per level. */
     public void onServerTickPost(ServerTickEvent.Post event) {
-        if (!enabled || dirtyLevels.isEmpty()) return;
+        if (!enabled) return;
         requireServerThread(event.getServer());
+        RuntimeException failure = null;
+        for (net.minecraft.server.level.ServerLevel level : new HashSet<>(pendingEntityUpdates.keySet())) {
+            try { flushEntityUpdates(level); }
+            catch (RuntimeException exception) {
+                if (failure == null) failure = exception; else failure.addSuppressed(exception);
+            }
+        }
+        if (dirtyLevels.isEmpty()) {
+            if (failure != null) throw failure;
+            return;
+        }
         Set<net.minecraft.server.level.ServerLevel> pending = new HashSet<>(dirtyLevels);
         dirtyLevels.clear();
-        RuntimeException failure = null;
         for (net.minecraft.server.level.ServerLevel level : pending) {
             Entry entry = indexes.get(level.dimension());
             if (entry == null || entry.level() != level) continue;
@@ -132,6 +156,7 @@ public final class ServerLevelSpatialIndexManager {
         current.index().close();
         current.incremental().close();
         dirtyLevels.remove(level);
+        pendingEntityUpdates.remove(level);
         indexes.remove(key);
         levelUnloadClosed++;
         logger.debug("Closed native spatial index for {}", key.location());
@@ -190,6 +215,7 @@ public final class ServerLevelSpatialIndexManager {
                 entry.index().close();
                 entry.incremental().close();
                 dirtyLevels.remove(entry.level());
+                pendingEntityUpdates.remove(entry.level());
                 iterator.remove();
                 closed++;
             } catch (RuntimeException exception) {
