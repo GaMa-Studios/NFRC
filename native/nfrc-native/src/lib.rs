@@ -175,6 +175,32 @@ pub extern "system" fn Java_gama_studios_nfrc_nativebridge_IncrementalSpatialInd
 }
 
 #[no_mangle]
+pub extern "system" fn Java_gama_studios_nfrc_nativebridge_IncrementalSpatialIndex_nativeApply(
+    mut env: JNIEnv, _class: JClass, handle: jlong,
+    keys: JLongArray, bounds: JDoubleArray, removals: JLongArray
+) -> jint {
+    if handle <= 0 {
+        let _ = env.throw_new("java/lang/IllegalStateException", "Invalid incremental index handle");
+        return -1;
+    }
+    let key_len = match env.get_array_length(&keys) { Ok(v) => v as usize, Err(_) => return -1 };
+    let mut raw_keys = vec![0 as jlong; key_len];
+    if env.get_long_array_region(&keys, 0, &mut raw_keys).is_err() { return -1; }
+    let data = match read_aabbs(&mut env, &bounds, "Incremental apply upserts") {
+        Ok(v) => v, Err(_) => return -1
+    };
+    let remove_len = match env.get_array_length(&removals) { Ok(v) => v as usize, Err(_) => return -1 };
+    let mut raw_removals = vec![0 as jlong; remove_len];
+    if env.get_long_array_region(&removals, 0, &mut raw_removals).is_err() { return -1; }
+    let stable_keys: Vec<u64> = raw_keys.into_iter().map(|v| v as u64).collect();
+    let stable_removals: Vec<u64> = raw_removals.into_iter().map(|v| v as u64).collect();
+    match dynamic_spatial_registry::apply(handle as u64, &stable_keys, &data, &stable_removals) {
+        Ok(count) => count.min(jint::MAX as usize) as jint,
+        Err(error) => { throw_dynamic_error(&mut env, error); -1 }
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_gama_studios_nfrc_nativebridge_IncrementalSpatialIndex_nativeRemove(
     mut env: JNIEnv, _class: JClass, handle: jlong, keys: JLongArray
 ) -> jint {
