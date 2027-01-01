@@ -71,3 +71,39 @@ pub fn destroy(handle: u64) -> Result<(), Error> {
     registry().lock().map_err(|_| Error::Poisoned)?.remove(&handle).ok_or(Error::InvalidHandle)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_is_atomic_for_validation_and_removal() {
+        let handle = create().expect("create index");
+        apply(handle, &[7], &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], &[])
+            .expect("initial insert");
+
+        let invalid = apply(
+            handle,
+            &[8],
+            &[f64::NAN, 0.0, 0.0, 1.0, 1.0, 1.0],
+            &[7],
+        );
+        assert!(invalid.is_err(), "invalid upsert batch must fail");
+
+        let found = query(handle, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+            .expect("query after rejected apply");
+        assert_eq!(found, vec![(0, 7)], "failed apply must not remove existing key");
+
+        apply(handle, &[8], &[4.0, 4.0, 4.0, 5.0, 5.0, 5.0], &[7])
+            .expect("valid replacement batch");
+        assert_eq!(
+            query(handle, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).expect("old query"),
+            Vec::<(u32, u64)>::new()
+        );
+        assert_eq!(
+            query(handle, &[4.0, 4.0, 4.0, 5.0, 5.0, 5.0]).expect("new query"),
+            vec![(0, 8)]
+        );
+        destroy(handle).expect("destroy index");
+    }
+}
