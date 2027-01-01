@@ -38,6 +38,29 @@ pub fn upsert(handle: u64, keys: &[u64], bounds: &[f64]) -> Result<(), Error> {
     get(handle)?.write().map_err(|_| Error::Poisoned)?.upsert_batch(&updates)?;
     Ok(())
 }
+/// Applies upserts and removals while holding one exclusive index lock.
+/// Upsert validation completes before any mutation; readers never observe a half-applied batch.
+pub fn apply(
+    handle: u64,
+    keys: &[u64],
+    bounds: &[f64],
+    removals: &[u64],
+) -> Result<usize, Error> {
+    if bounds.len() != keys.len().checked_mul(6).ok_or(Error::Index(DynamicIndexError::MalformedData))? {
+        return Err(Error::Index(DynamicIndexError::MalformedData));
+    }
+    let updates: Vec<_> = keys.iter().enumerate().map(|(i, key)| {
+        let offset = i * 6;
+        (*key, [
+            bounds[offset], bounds[offset + 1], bounds[offset + 2],
+            bounds[offset + 3], bounds[offset + 4], bounds[offset + 5],
+        ])
+    }).collect();
+    let index = get(handle)?;
+    let mut guard = index.write().map_err(|_| Error::Poisoned)?;
+    guard.upsert_batch(&updates)?;
+    Ok(guard.remove_batch(removals))
+}
 pub fn remove(handle: u64, keys: &[u64]) -> Result<usize, Error> {
     Ok(get(handle)?.write().map_err(|_| Error::Poisoned)?.remove_batch(keys))
 }
