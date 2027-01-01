@@ -34,6 +34,12 @@ public final class IncrementalSpatialIndexSmokeTest {
             if (!invalidRejected) throw new AssertionError("Invalid upsert accepted");
             assertPairs(new long[]{0,42}, index.query(new double[]{47,47,47,50,50,50}), "invalid batch atomicity");
 
+            if (index.apply(new long[]{55}, new double[]{80,80,80,82,82,82}, new long[]{42}) != 1) {
+                throw new AssertionError("Atomic apply did not remove the requested key");
+            }
+            assertPairs(new long[0], index.query(new double[]{47,47,47,50,50,50}), "atomic apply removal");
+            assertPairs(new long[]{0,55}, index.query(new double[]{79,79,79,83,83,83}), "atomic apply upsert");
+
             concurrentQueries(index);
             if (index.remove(new long[0]) != 0) throw new AssertionError("Empty remove changed count");
             index.upsert(new long[0], new double[0]);
@@ -44,7 +50,7 @@ public final class IncrementalSpatialIndexSmokeTest {
         try { index.query(new double[0]); } catch (IllegalStateException expected) { closedRejected=true; }
         if (!closedRejected) throw new AssertionError("Closed index accepted query");
         System.out.println("NFRC_INCREMENTAL_SPATIAL_INDEX_SMOKE move=true remove=true stableKeys=true "
-                + "duplicateLastWins=true invalidBatchAtomic=true concurrentQueries=true emptyBatches=true close=true");
+                + "duplicateLastWins=true invalidBatchAtomic=true atomicApply=true concurrentQueries=true emptyBatches=true close=true");
     }
     private static void concurrentQueries(IncrementalSpatialIndex index) throws Exception {
         int workers=8, iterations=100;
@@ -55,7 +61,7 @@ public final class IncrementalSpatialIndexSmokeTest {
             for (int i=0;i<workers;i++) futures[i]=pool.submit(() -> {
                 start.await();
                 for (int n=0;n<iterations;n++)
-                    assertPairs(new long[]{0,42}, index.query(new double[]{47,47,47,50,50,50}), "concurrent");
+                    assertPairs(new long[]{0,55}, index.query(new double[]{79,79,79,83,83,83}), "concurrent");
                 return null;
             });
             start.countDown();
