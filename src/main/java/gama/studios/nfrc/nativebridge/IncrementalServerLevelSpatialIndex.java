@@ -91,8 +91,7 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
                 .mapToLong(Tracked::key).toArray();
 
         // Each native batch is atomic. Repeating an upsert/removal after a later failure is safe.
-        if (keys.length != 0) nativeIndex.upsert(keys, bounds);
-        if (removed.length != 0) nativeIndex.remove(removed);
+        nativeIndex.apply(keys, bounds, removed);
         tracked = next;
         Map<Long, Tracked> nextByKey = new HashMap<>();
         for (Tracked value : next.values()) nextByKey.put(value.key(), value);
@@ -152,8 +151,7 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         for (int i = 0; i < bounds.length; i++) bounds[i] = packedBounds.get(i);
         for (int i = 0; i < removed.length; i++) removed[i] = removeKeys.get(i);
 
-        if (keys.length != 0) nativeIndex.upsert(keys, bounds);
-        if (removed.length != 0) nativeIndex.remove(removed);
+        nativeIndex.apply(keys, bounds, removed);
         for (UUID uuid : removals) {
             Tracked old = tracked.remove(uuid);
             if (old != null) trackedByKey.remove(old.key());
