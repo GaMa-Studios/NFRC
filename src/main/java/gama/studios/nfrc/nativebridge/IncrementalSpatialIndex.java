@@ -30,6 +30,24 @@ public final class IncrementalSpatialIndex implements AutoCloseable {
         finally { lifecycle.readLock().unlock(); }
     }
 
+    /** Applies upserts and removals under one native write lock and one JNI crossing. */
+    public int apply(long[] upsertKeys, double[] packedBounds, long[] removeKeys) {
+        Objects.requireNonNull(upsertKeys, "upsertKeys");
+        Objects.requireNonNull(packedBounds, "packedBounds");
+        Objects.requireNonNull(removeKeys, "removeKeys");
+        if (packedBounds.length != Math.multiplyExact(upsertKeys.length, 6)) {
+            throw new IllegalArgumentException("One packed AABB is required per upsert key");
+        }
+        validate(packedBounds);
+        lifecycle.readLock().lock();
+        try {
+            ensureOpen();
+            return nativeApply(handle, upsertKeys.clone(), packedBounds.clone(), removeKeys.clone());
+        } finally {
+            lifecycle.readLock().unlock();
+        }
+    }
+
     public int remove(long[] keys) {
         Objects.requireNonNull(keys, "keys");
         lifecycle.readLock().lock();
@@ -62,7 +80,7 @@ public final class IncrementalSpatialIndex implements AutoCloseable {
     }
     private static native long nativeCreate();
     private static native void nativeUpsert(long handle,long[] keys,double[] bounds);
-    private static native int nativeRemove(long handle,long[] keys);
+    private static native int nativeRemove(long handle,long[] keys);\n    private static native int nativeApply(long handle,long[] upsertKeys,double[] bounds,long[] removeKeys);
     private static native long[] nativeQuery(long handle,double[] queries);
     private static native void nativeDestroy(long handle);
 }
