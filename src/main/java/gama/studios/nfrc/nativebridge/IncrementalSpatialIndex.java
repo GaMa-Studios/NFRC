@@ -42,6 +42,7 @@ public final class IncrementalSpatialIndex implements AutoCloseable {
         lifecycle.readLock().lock();
         try {
             ensureOpen();
+            if (upsertKeys.length == 0 && removeKeys.length == 0) return 0;
             return nativeApply(handle, upsertKeys.clone(), packedBounds.clone(), removeKeys.clone());
         } finally {
             lifecycle.readLock().unlock();
@@ -80,7 +81,8 @@ public final class IncrementalSpatialIndex implements AutoCloseable {
     }
     private static native long nativeCreate();
     private static native void nativeUpsert(long handle,long[] keys,double[] bounds);
-    private static native int nativeRemove(long handle,long[] keys);\n    private static native int nativeApply(long handle,long[] upsertKeys,double[] bounds,long[] removeKeys);
+    private static native int nativeRemove(long handle,long[] keys);
+    private static native int nativeApply(long handle,long[] upsertKeys,double[] bounds,long[] removeKeys);
     private static native long[] nativeQuery(long handle,double[] queries);
     private static native void nativeDestroy(long handle);
 }
