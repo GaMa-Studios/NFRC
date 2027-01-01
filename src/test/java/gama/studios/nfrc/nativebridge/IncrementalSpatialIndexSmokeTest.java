@@ -61,7 +61,7 @@ public final class IncrementalSpatialIndexSmokeTest {
             for (int i=0;i<workers;i++) futures[i]=pool.submit(() -> {
                 start.await();
                 for (int n=0;n<iterations;n++)
-                    assertPairs(new long[]{0,42}, index.query(new double[]{47,47,47,50,50,50}), "concurrent");
+                    assertPairs(new long[]{0,55}, index.query(new double[]{79,79,79,83,83,83}), "concurrent");
                 return null;
             });
             start.countDown();
