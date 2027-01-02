@@ -180,6 +180,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
         IncrementalServerLevelSpatialIndex incremental = manager.incrementalIndexFor(overworld)
                 .orElseThrow(() -> new IllegalStateException("Overworld incremental index is missing"));
         boolean incrementalJoinVisible = incremental.containsEntity(lifecycleZombie.getUUID());
+        if (incremental.needsUpdate(lifecycleZombie)) {
+            throw new IllegalStateException("Unchanged entity was marked dirty immediately after snapshot insertion");
+        }
         if (afterJoinGeneration != beforeJoin + 1 || !joinVisible || !incrementalJoinVisible) {
             lifecycleZombie.discard();
             throw new IllegalStateException("Entity join lifecycle mismatch: dirty=" + joinMarkedDirty
@@ -194,8 +197,14 @@ public final class ServerLevelSpatialIndexManagerProbe {
                 .mapToLong(IncrementalServerLevelSpatialIndex.Candidate::stableKey).findFirst()
                 .orElseThrow(() -> new IllegalStateException("Incremental index query missed joined entity"));
         lifecycleZombie.moveTo(spawn.getX() + 24.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
+        if (!incremental.needsUpdate(lifecycleZombie)) {
+            throw new IllegalStateException("Moved entity was not marked dirty by its changed AABB");
+        }
         manager.onEntityTick(new EntityTickEvent.Post(lifecycleZombie));
         manager.flushEntityUpdates(overworld);
+        if (incremental.needsUpdate(lifecycleZombie)) {
+            throw new IllegalStateException("Entity remained dirty after its update batch was applied");
+        }
         AABB movedBounds = lifecycleZombie.getBoundingBox().inflate(0.25);
         boolean oldBoundsStillHit = incremental.query(java.util.List.of(
                 new AABB(spawn.getX() - 1, spawn.getY() - 1, spawn.getZ() - 1,
@@ -212,6 +221,9 @@ public final class ServerLevelSpatialIndexManagerProbe {
 
         long beforeLeave = overworldIndex.generation();
         lifecycleZombie.discard();
+        if (!incremental.needsUpdate(lifecycleZombie)) {
+            throw new IllegalStateException("Removed entity was not marked dirty for removal");
+        }
         boolean leaveMarkedDirty = manager.hasPendingRefresh(overworld);
         manager.onServerTickPost(new ServerTickEvent.Post(() -> true, server));
         long afterLeaveGeneration = overworldIndex.generation();
