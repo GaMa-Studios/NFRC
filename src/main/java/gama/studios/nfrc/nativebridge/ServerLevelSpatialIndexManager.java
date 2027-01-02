@@ -87,7 +87,8 @@ public final class ServerLevelSpatialIndexManager {
     public void onEntityTick(EntityTickEvent.Post event) {
         if (!enabled || !(event.getEntity().level() instanceof net.minecraft.server.level.ServerLevel level)) return;
         Entry entry = indexes.get(level.dimension());
-        if (entry != null && entry.level() == level) {
+        if (entry != null && entry.level() == level
+                && entry.incremental().needsUpdate(event.getEntity())) {
             pendingEntityUpdates.computeIfAbsent(level, ignored -> new HashMap<>())
                     .put(event.getEntity().getUUID(), event.getEntity());
         }

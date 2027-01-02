@@ -163,6 +163,17 @@ public final class IncrementalServerLevelSpatialIndex implements AutoCloseable {
         if (!updates.isEmpty() || !removals.isEmpty()) generation++;
     }
 
+    /** Returns whether an entity's current lifecycle or AABB differs from the indexed state. */
+    public boolean needsUpdate(Entity entity) {
+        Objects.requireNonNull(entity, "entity");
+        requireServerThread();
+        ensureOpen();
+        Tracked previous = tracked.get(entity.getUUID());
+        if (entity.isRemoved() || entity.level() != level) return previous != null;
+        return previous == null || previous.entityId() != entity.getId()
+                || !previous.sameBounds(entity.getBoundingBox());
+    }
+
     /** Convenience method for a single update; normal tick processing should use updateEntities. */
     public void updateEntity(Entity entity) {
         updateEntities(List.of(Objects.requireNonNull(entity, "entity")));
