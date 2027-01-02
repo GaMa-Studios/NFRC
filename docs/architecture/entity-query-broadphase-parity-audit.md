@@ -65,12 +65,52 @@ Before enabling any production call site:
 6. Add dedicated-server GameTests for the selected call site and run both Windows and Linux CI.
 7. Benchmark end-to-end cost, including snapshot maintenance, JNI batching, key-to-entity resolution, Java filtering, and fallback. Do not report Rust kernel-only speedup as gameplay speedup.
 
+## Pinned NeoForge 21.1.268 source findings
+
+The upstream source revision matching the NFRC 21.1.268 baseline is NeoForge commit
+`2ffbdab6d4ef41bce895fbeb14cca0795af239f0` on branch `1.21.1`.
+
+Inspection of that exact revision's `patches/net/minecraft/world/level/Level.java.patch`
+reveals an immediate completeness blocker:
+
+- The patched AABB entity-query implementations append entities from
+  `Level.getPartEntities()` after querying the regular entity getter.
+- The appended part entities are checked with their own `getBoundingBox().intersects(query)`
+  and the supplied predicate. The excluded entity is also checked explicitly.
+- The limited typed-query path checks the requested maximum while appending part entities.
+  Therefore the native candidate set cannot simply replace the ordinary entity-manager result
+  or be returned in stable-key order.
+- The current NFRC snapshot is built from `ServerLevel.getAllEntities()`; it does not establish
+  that NeoForge `PartEntity` instances are included. Until part entities are separately
+  represented and their lifecycle is tracked, routing these Level queries through the Rust
+  index would risk false negatives.
+
+The same patch also adds a per-Level `maxEntityRadius` extension (default 2.0, with
+`increaseMaxEntityRadius`). This is a signal that entity spatial bounds may exceed vanilla
+assumptions. A future adapter must not use a fixed-radius or chunk-neighborhood shortcut
+that ignores this extension; candidate completeness must be proven from actual AABBs.
+
+Source references at the pinned revision:
+- `patches/net/minecraft/world/level/Level.java.patch`, entity-query hunks around upstream
+  lines 803–860 (regular entities plus `PartEntity` handling).
+- `patches/net/minecraft/server/level/ServerLevel.java.patch`, ServerLevel entity lifecycle
+  and storage integration.
+- `src/main/java/net/neoforged/neoforge/event/EventHooks.java`, event-hook surface to be
+  checked for each selected caller; do not assume an entity query itself has no caller-side
+  event or predicate effects.
+
+This narrows the first viable implementation: either include NeoForge part entities in a
+complete Java-maintained snapshot with verified lifecycle coverage, or select a concrete
+call site whose semantics explicitly exclude part entities. The latter is preferable for
+the first production experiment if it can be identified without changing observable behavior.
+
 ## Current findings and limits
 
 - The existing index has stable keys and batched query support, but its current API returns candidate metadata rather than a canonical ordered entity result.
 - `IncrementalServerLevelSpatialIndex.query` resolves stable keys through Java's tracked-key map. A gameplay adapter still needs to resolve and validate the current entity object, then reproduce the target call site's exact semantics.
 - The manager currently receives entity post-tick callbacks and compares AABBs to avoid queuing unchanged entities. This is not proof that every entity mutation path is observed; lifecycle reconciliation remains necessary.
 - The existing `refresh()` path enumerates `ServerLevel.getAllEntities()`. It is a correctness reconciliation mechanism, not a suitable per-query implementation.
+- The pinned NeoForge 21.1.268 Level query patches separately append `PartEntity` candidates. The current snapshot does not prove coverage of those entities, so a broad Level-query replacement is presently unsafe.
 - No production query interception is approved by this audit. The next implementation step must be selected only after inspecting the exact 21.1.268 mapped sources/patches and identifying a narrow, testable call site.
 
 ## Exit criteria
