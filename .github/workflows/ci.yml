@@ -48,6 +48,8 @@ jobs:
         run: gradle persistentSpatialIndexSmokeTest --no-daemon
       - name: Test incremental Rust spatial index JNI lifecycle
         run: gradle incrementalSpatialIndexSmokeTest --no-daemon
+      - name: Benchmark incremental spatial query against Java brute force
+        run: gradle incrementalSpatialQueryBenchmark --no-daemon
       - name: Test Java compatibility fallback
         run: gradle compatibilitySmokeTest --no-daemon
       - name: Test dedicated server startup and shutdown
