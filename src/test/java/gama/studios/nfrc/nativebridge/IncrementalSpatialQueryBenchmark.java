@@ -34,8 +34,9 @@ public final class IncrementalSpatialQueryBenchmark {
                 index.upsert(snapshot.keys, snapshot.bounds);
                 for (int queryCount : QUERY_COUNTS) {
                     double[] queries = createQueries(queryCount, 0x5155455259L + entityCount * 31L + queryCount);
-                    long[] expected = bruteForce(snapshot.keys, snapshot.bounds, queries,
-                            new long[entityCount * queryCount * 2]);
+                    long[] expectedBuffer = new long[entityCount * queryCount * 2];
+                    int expectedPairCount = bruteForce(snapshot.keys, snapshot.bounds, queries, expectedBuffer);
+                    long[] expected = Arrays.copyOf(expectedBuffer, expectedPairCount * 2);
                     long[] actual = index.query(queries);
                     if (!Arrays.equals(expected, actual)) {
                         throw new AssertionError("Differential mismatch entities=" + entityCount
