@@ -183,6 +183,13 @@ public final class ServerLevelSpatialIndexManagerProbe {
         if (incremental.needsUpdate(lifecycleZombie)) {
             throw new IllegalStateException("Unchanged entity was marked dirty immediately after snapshot insertion");
         }
+        long beforeNoopTickGeneration = incremental.generation();
+        manager.onEntityTick(new EntityTickEvent.Post(lifecycleZombie));
+        manager.flushEntityUpdates(overworld);
+        if (incremental.generation() != beforeNoopTickGeneration) {
+            throw new IllegalStateException("Unchanged entity tick caused a native spatial update: generation="
+                    + beforeNoopTickGeneration + "->" + incremental.generation());
+        }
         if (afterJoinGeneration != beforeJoin + 1 || !joinVisible || !incrementalJoinVisible) {
             lifecycleZombie.discard();
             throw new IllegalStateException("Entity join lifecycle mismatch: dirty=" + joinMarkedDirty
