@@ -190,3 +190,18 @@ tasks.register('geometryBenchmark', JavaExec) {
         }
     }
 }
+
+
+tasks.register('incrementalSpatialQueryBenchmark', JavaExec) {
+    group = 'verification'
+    description = 'Compares the incremental Rust JNI spatial query with a Java brute-force reference.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.IncrementalSpatialQueryBenchmark'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
