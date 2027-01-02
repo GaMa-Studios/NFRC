@@ -6,4 +6,4 @@ Unchanged entities are not retained in the per-tick pending map and do not enter
 
 This does not eliminate the cost of receiving NeoForge's entity tick callbacks or reading each entity's AABB. It avoids per-tick pending-map churn and repeated adapter processing for entities whose indexed geometry did not change.
 
-Lifecycle events remain responsible for full reconciliation after joins, leaves, and chunk load/unload. The runtime probe verifies that a newly indexed entity is clean, movement marks it dirty, applying the update clears the dirty state, and removal marks it dirty again.
+Lifecycle events remain responsible for full reconciliation after joins, leaves, and chunk load/unload. The runtime probe verifies that a newly indexed entity is clean, an unchanged post-tick callback produces no native generation change, movement marks it dirty, applying the update clears the dirty state, and removal marks it dirty again.
