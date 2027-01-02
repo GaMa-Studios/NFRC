@@ -1,0 +1,207 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.151'
+}
+
+group = mod_group_id
+version = mod_version
+
+base {
+    archivesName = mod_id
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+neoForge {
+    version = project.neo_version
+
+    runs {
+        server {
+            server()
+            programArgument '--nogui'
+        }
+
+        gameTestServer {
+            type = 'gameTestServer'
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    def replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version             : mod_version
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from 'src/main/templates'
+    into 'build/generated/sources/modMetadata'
+}
+
+sourceSets.main.resources.srcDir generateModMetadata
+sourceSets.main.resources.srcDir('src/generated/resources')
+
+// Keep the ModLauncher service in a companion JAR. If its service file is placed
+// in the main mod classpath, FML moves that whole dev classpath into SERVICE and
+// the NFRC @Mod entrypoint is no longer discovered.
+sourceSets {
+    transformer {
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+    test {
+        compileClasspath += sourceSets.transformer.output
+        runtimeClasspath += sourceSets.transformer.output
+    }
+}
+
+tasks.named('compileTestJava') {
+    dependsOn tasks.named('compileTransformerJava')
+}
+
+tasks.register('transformerJar', Jar) {
+    archiveBaseName = 'nfrc-transformer'
+    archiveVersion = project.version
+    from sourceSets.transformer.output
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('transformerJar')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// Smoke-test entry points are launched by dedicated JavaExec tasks below.
+tasks.withType(Test).configureEach {
+    failOnNoDiscoveredTests = false
+}
+
+def nativeLibraryFile = layout.projectDirectory.file(
+        "target/release/${System.mapLibraryName('nfrc_native')}"
+)
+
+dependencies {
+    // ModLauncher API and ASM are supplied by the NeoForge runtime.
+    compileOnly 'net.neoforged.fancymodloader:loader:4.0.45'
+    testImplementation 'net.neoforged.fancymodloader:loader:4.0.45'
+    testImplementation 'org.slf4j:slf4j-api:2.0.16'
+}
+
+tasks.register('nativeSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Loads the Rust native library in a fresh JVM and calls the JNI ABI probe.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.NativeBridgeSmokeTest'
+    systemProperty 'nfrc.test.expect-native', 'true'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
+
+tasks.register('spatialIndexSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Differentially tests the batched Rust spatial index against the Java reference.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.SpatialIndexSmokeTest'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
+
+tasks.register('persistentSpatialIndexSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Tests persistent native spatial-index lifecycle and concurrent queries.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.PersistentSpatialIndexSmokeTest'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
+
+tasks.register('incrementalSpatialIndexSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Tests incremental native spatial-index updates, removals and concurrent queries.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.IncrementalSpatialIndexSmokeTest'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
+
+tasks.register('compatibilitySmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that NFRC starts in compatibility mode when native loading is disabled.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.NativeBridgeSmokeTest'
+    systemProperty 'nfrc.native.disable', 'true'
+    systemProperty 'nfrc.test.expect-native', 'false'
+}
+
+tasks.register('damageContainerFixTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs fail-closed DamageContainer bytecode matcher regression tests.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.coremod.DamageContainerLeakFixTest'
+}
+
+tasks.register('geometryBenchmark', JavaExec) {
+    group = 'verification'
+    description = 'Measures Java reference geometry against end-to-end Rust JNI geometry batches.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.GeometryBenchmark'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
+
+
+tasks.register('incrementalSpatialQueryBenchmark', JavaExec) {
+    group = 'verification'
+    description = 'Compares the incremental Rust JNI spatial query with a Java brute-force reference.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gama.studios.nfrc.nativebridge.IncrementalSpatialQueryBenchmark'
+    jvmArgs "-Djava.library.path=${nativeLibraryFile.asFile.parent}"
+    doFirst {
+        if (!nativeLibraryFile.asFile.isFile()) {
+            throw new GradleException("Native library not found: ${nativeLibraryFile.asFile}")
+        }
+    }
+}
